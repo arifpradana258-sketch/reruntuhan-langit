@@ -1,4 +1,11 @@
-export type AnimationName = 'idle' | 'jalan' | 'lompat' | 'jongkok' | 'jongkokJalan' | 'serangan';
+export type AnimationName =
+  | 'idle'
+  | 'jalan'
+  | 'lompat'
+  | 'jongkok'
+  | 'jongkokJalan'
+  | 'serangan'
+  | 'finalAttack';
 
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'LEVEL_COMPLETE' | 'GAME_OVER';
 
@@ -95,12 +102,193 @@ export interface LoadedCrouchWalkAssets {
   cleanedBackground: boolean;
 }
 
+export interface GolemBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GolemAnimEvent {
+  frame: number;
+  type: 'hitbox' | 'cameraShake' | 'spawnProjectile';
+  activeFrames?: number[];
+  box?: GolemBox;
+  durationMs?: number;
+  projectile?: 'laser' | 'boulder';
+  offset?: { x: number; y: number };
+}
+
+export interface GolemAnimDef {
+  fps: number;
+  loop: boolean;
+  frameCount: number;
+  frames: number[];
+  durationsMs?: number[];
+  next?: string;
+  holdLastFrame?: boolean;
+  events?: GolemAnimEvent[];
+}
+
+export type BossAnimName =
+  | 'idle'
+  | 'walk'
+  | 'ground_slam'
+  | 'laser_beam'
+  | 'boulder_toss'
+  | 'hurt'
+  | 'defeat';
+
+export interface GolemProjectileConfig {
+  frame: number;
+  pivot: [number, number];
+  speed: number;
+  launchVelocityY?: number;
+  gravity: number;
+  hitbox: GolemBox;
+}
+
+export interface GolemFrameDef {
+  index: number;
+  name: string;
+  row: number;
+  col: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GolemJsonConfig {
+  meta: {
+    name: string;
+    game: string;
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    columns: number;
+    rows: number;
+    pivot: [number, number];
+    facing: 'right' | 'left';
+    suggestedScale: number;
+  };
+  hurtbox: GolemBox;
+  animations: Record<BossAnimName, GolemAnimDef>;
+  projectiles: {
+    laser: GolemProjectileConfig;
+    boulder: GolemProjectileConfig;
+  };
+  frames: GolemFrameDef[];
+}
+
+export interface LoadedGolemAssets {
+  config: GolemJsonConfig;
+  frames: HTMLCanvasElement[];
+}
+
+export interface BossProjectileEntity {
+  id: number;
+  kind: 'laser' | 'boulder';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  dir: 1 | -1;
+}
+
+export interface BossHudInfo {
+  hp: number;
+  maxHp: number;
+  defeated: boolean;
+}
+
+export interface ClearedLevelRecord {
+  level: number;
+  bestTimeSeconds: number;
+  bestRelics: number;
+  totalRelics: number;
+  score: number;
+  clearedAt: number;
+}
+
+export interface SavedGameProgress {
+  currentLevel: number;
+  highestLevel: number;
+  score: number;
+  lang: 'id' | 'en';
+  clearedLevels: ClearedLevelRecord[];
+}
+
+export interface FinalAttackPhaseDef {
+  name: string;
+  frames: number[];
+  durationsMs: number[];
+  cameraZoom: number;
+}
+
+export interface FinalAttackEvent {
+  frame: number;
+  type: 'cameraZoom' | 'cameraShake' | 'hitboxOn' | 'hitboxOff';
+  zoom?: number;
+  easeMs?: number;
+  durationMs?: number;
+  box?: GolemBox;
+  extendToScreenEdge?: boolean;
+}
+
+export interface FinalAttackBeamExtension {
+  frame: number;
+  sx: number;
+  width: number;
+  offset: { x: number; y: number };
+  height: number;
+}
+
+export interface FinalAttackFrameDef {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface FinalAttackConfig {
+  meta: {
+    name: string;
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    columns: number;
+    rows: number;
+    pivot: [number, number];
+    facing: 'right' | 'left';
+    suggestedScale: number;
+  };
+  animation: {
+    loop: boolean;
+    next: string;
+    lockInput: boolean;
+    phases: FinalAttackPhaseDef[];
+  };
+  events: FinalAttackEvent[];
+  beamExtension: FinalAttackBeamExtension;
+  frames: FinalAttackFrameDef[];
+}
+
+export interface LoadedFinalAttackAssets {
+  config: FinalAttackConfig;
+  frames: HTMLCanvasElement[];
+}
+
 export interface LoadedSpriteAssets {
   config: SpriteConfig;
   frames: Record<'idle' | 'jalan' | 'lompat' | 'jongkok', HTMLCanvasElement[]>;
   cleanedBackground: boolean;
   attack: LoadedAttackAssets;
   crouchWalk: LoadedCrouchWalkAssets;
+  golem: LoadedGolemAssets;
+  finalAttack: LoadedFinalAttackAssets;
   creatorLogoCanvas: HTMLCanvasElement | null;
 }
 
@@ -197,6 +385,8 @@ export interface Particle {
 
 export interface HudSnapshot {
   loopCount: number;
+  highestLevel: number;
+  score: number;
   energy: number;
   maxEnergy: number;
   relics: number;
@@ -205,6 +395,9 @@ export interface HudSnapshot {
   elapsedSeconds: number;
   checkpointIndex: number;
   defeatedHazards: number;
+  boss: BossHudInfo | null;
+  finalAttackAvailable: boolean;
+  finalAttackActive: boolean;
 }
 
 export interface DebugSnapshot {

@@ -5,29 +5,30 @@
 
 import { Flame } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DebugPanel } from './components/DebugPanel';
 import { GameOverlays } from './components/GameOverlays';
+import { LevelSelectModal } from './components/LevelSelectModal';
 import { PixelHud } from './components/PixelHud';
 import { TouchControls } from './components/TouchControls';
 import { gameAudio } from './engine/audio';
 import { GameEngine } from './engine/GameEngine';
+import {
+  getSavedProgress,
+  resetSavedProgress,
+  saveActiveLevelState,
+  saveClearedLevel,
+  updateLanguageInStorage,
+} from './engine/progressStorage';
 import { loadSpriteAssets } from './engine/spriteLoader';
 import {
-  getSavedLanguage,
-  saveLanguage,
   TRANSLATIONS,
   type Language,
 } from './i18n/translations';
-import type {
-  AnimationName,
-  DebugOptions,
-  DebugSnapshot,
-  GameState,
-  HudSnapshot,
-} from './types/game';
+import type { ClearedLevelRecord, GameState, HudSnapshot } from './types/game';
 
 const INITIAL_HUD: HudSnapshot = {
   loopCount: 1,
+  highestLevel: 1,
+  score: 0,
   energy: 100,
   maxEnergy: 100,
   relics: 0,
@@ -36,53 +37,50 @@ const INITIAL_HUD: HudSnapshot = {
   elapsedSeconds: 0,
   checkpointIndex: 0,
   defeatedHazards: 0,
-};
-
-const INITIAL_DEBUG_SNAPSHOT: DebugSnapshot = {
-  loopCount: 1,
-  anim: 'idle',
-  frameIndex: 0,
-  totalFrames: 4,
-  fps: 4,
-  loop: true,
-  facing: 'right',
-  x: 280,
-  y: 448,
-  vx: 0,
-  vy: 0,
-  grounded: true,
-  crouching: false,
-  pivot: [72, 188],
-  frameWidth: 144,
-  frameHeight: 192,
-  cleanedBackground: false,
-  activeFireballs: 0,
-  attackScale: 0.41,
-};
-
-const INITIAL_DEBUG_OPTIONS: DebugOptions = {
-  showPivot: false,
-  showHitbox: false,
-  manualMode: false,
-  forcedAnim: 'idle',
-  pausedAnim: false,
-  manualFrameIndex: 0,
+  boss: null,
+  finalAttackAvailable: false,
+  finalAttackActive: false,
 };
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
+  const [initialLoaded] = useState(() => getSavedProgress());
+  const initialLoadedRef = useRef(initialLoaded);
+
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const [debugSnap, setDebugSnap] = useState<DebugSnapshot>(INITIAL_DEBUG_SNAPSHOT);
-  const [debugOpts, setDebugOpts] = useState<DebugOptions>(INITIAL_DEBUG_OPTIONS);
-  const [debugOpen, setDebugOpen] = useState(false);
+  const [gameState, setGameState] = useState<GameState>(() =>
+    initialLoaded.hasSavedRun ? 'PLAYING' : 'TITLE_MENU',
+  );
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    ...INITIAL_HUD,
+    loopCount: initialLoaded.progress.currentLevel,
+    highestLevel: initialLoaded.progress.highestLevel,
+    score: initialLoaded.progress.score,
+  }));
   const [muted, setMuted] = useState(false);
-  const [lang, setLang] = useState<Language>(() => getSavedLanguage());
+  const [lang, setLang] = useState<Language>(() => initialLoaded.progress.lang);
+  const langRef = useRef(lang);
   const [creatorLogo, setCreatorLogo] = useState<HTMLCanvasElement | null>(null);
+  const [clearedLevels, setClearedLevels] = useState<ClearedLevelRecord[]>(
+    () => initialLoaded.progress.clearedLevels,
+  );
+  const [levelMenuOpen, setLevelMenuOpen] = useState(false);
+  const levelMenuOpenRef = useRef(levelMenuOpen);
+
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    levelMenuOpenRef.current = levelMenuOpen;
+    if (levelMenuOpen) {
+      engineRef.current?.clearInputs();
+    }
+  }, [levelMenuOpen]);
+
   const [showTouchControls, setShowTouchControls] = useState(() => {
     if (typeof window === 'undefined') return false;
     return (
@@ -96,7 +94,7 @@ export default function App() {
 
   const handleChangeLang = useCallback((nextLang: Language) => {
     setLang(nextLang);
-    saveLanguage(nextLang);
+    updateLanguageInStorage(nextLang);
   }, []);
 
   useEffect(() => {
@@ -107,16 +105,33 @@ export default function App() {
   useEffect(() => {
     let active = true;
     let engine: GameEngine | null = null;
+    const bootProgress = initialLoadedRef.current;
 
     loadSpriteAssets()
       .then((sprites) => {
         if (!active || !canvasRef.current) return;
         setCreatorLogo(sprites.creatorLogoCanvas);
-        engine = new GameEngine(canvasRef.current, sprites, {
-          onHudUpdate: (nextHud) => setHud(nextHud),
-          onDebugUpdate: (nextDebug) => setDebugSnap(nextDebug),
-          onStateChange: (nextState) => setGameState(nextState),
-        });
+        engine = new GameEngine(
+          canvasRef.current,
+          sprites,
+          {
+            onHudUpdate: (nextHud) => setHud(nextHud),
+            onDebugUpdate: () => {},
+            onStateChange: (nextState) => setGameState(nextState),
+            onLevelCleared: (record) => {
+              const updated = saveClearedLevel(record, langRef.current);
+              setClearedLevels(updated.clearedLevels);
+            },
+          },
+          bootProgress.hasSavedRun
+            ? {
+                initialLevel: bootProgress.progress.currentLevel,
+                initialHighestLevel: bootProgress.progress.highestLevel,
+                initialScore: bootProgress.progress.score,
+                initialState: 'PLAYING',
+              }
+            : undefined,
+        );
         engineRef.current = engine;
         engine.start();
         setReady(true);
@@ -176,14 +191,16 @@ export default function App() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-
-      if (e.code === 'F3' || e.code === 'Tab') {
-        e.preventDefault();
-        setDebugOpen((prev) => !prev);
+      if (levelMenuOpenRef.current) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setLevelMenuOpen(false);
+        }
         return;
       }
+
+      const engine = engineRef.current;
+      if (!engine) return;
 
       if (e.code === 'Escape' || e.code === 'KeyP') {
         const st = engine.getState();
@@ -196,6 +213,14 @@ export default function App() {
       }
 
       const st = engine.getState();
+      if ((e.code === 'KeyF' || e.code === 'KeyE') && st === 'PLAYING') {
+        if (engine.canTriggerFinalAttack()) {
+          e.preventDefault();
+          engine.triggerFinalAttack();
+        }
+        return;
+      }
+
       if ((e.code === 'Enter' || e.code === 'Space') && st !== 'PLAYING' && st !== 'PAUSED') {
         e.preventDefault();
         if (st === 'LEVEL_COMPLETE') {
@@ -253,7 +278,21 @@ export default function App() {
   }, []);
 
   const handleStart = useCallback(() => {
-    engineRef.current?.restartGame();
+    engineRef.current?.restartCurrentLevel();
+  }, []);
+
+  const handleRetryLevel = useCallback(() => {
+    engineRef.current?.restartCurrentLevel();
+  }, []);
+
+  const handleResetProgress = useCallback(() => {
+    const fresh = resetSavedProgress(langRef.current);
+    setClearedLevels(fresh.clearedLevels);
+    setLevelMenuOpen(false);
+    const engine = engineRef.current;
+    if (!engine) return;
+    const nextTarget: GameState = engine.getState() === 'TITLE_MENU' ? 'TITLE_MENU' : 'PLAYING';
+    engine.resetProgress(nextTarget);
   }, []);
 
   const handleResume = useCallback(() => {
@@ -267,35 +306,25 @@ export default function App() {
     [],
   );
 
-  const handleUpdateDebug = useCallback((partial: Partial<DebugOptions>) => {
-    setDebugOpts((prev) => {
-      const next = { ...prev, ...partial };
-      engineRef.current?.updateDebugOptions(next);
-      return next;
-    });
-  }, []);
-
-  const handleTriggerAnim = useCallback((anim: AnimationName) => {
-    setDebugOpts((prev) => ({
-      ...prev,
-      manualMode: true,
-      forcedAnim: anim,
-      pausedAnim: false,
-    }));
-    engineRef.current?.triggerTestAnimation(anim);
-  }, []);
-
-  const handleSpawnFireball = useCallback(() => {
-    engineRef.current?.spawnTestFireball();
+  const handleTriggerFinalAttack = useCallback(() => {
+    engineRef.current?.triggerFinalAttack();
   }, []);
 
   const handleNextLevel = useCallback(() => {
-    engineRef.current?.nextLevel();
-  }, []);
+    const engine = engineRef.current;
+    if (!engine) return;
+    saveActiveLevelState(hud.loopCount + 1, hud.score, langRef.current);
+    engine.nextLevel();
+  }, [hud.loopCount, hud.score]);
 
-  const handleTriggerFinish = useCallback(() => {
-    engineRef.current?.triggerFinishOverlay();
-  }, []);
+  const handleSelectLevel = useCallback(
+    (level: number) => {
+      setLevelMenuOpen(false);
+      saveActiveLevelState(level, hud.score, langRef.current);
+      engineRef.current?.startAtLevel(level);
+    },
+    [hud.score],
+  );
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#58a4e6]">
@@ -329,34 +358,41 @@ export default function App() {
           gameState={gameState}
           lang={lang}
           muted={muted}
-          debugOpen={debugOpen}
           showTouchControls={showTouchControls}
           onChangeLang={handleChangeLang}
           onToggleMute={handleToggleMute}
-          onToggleDebug={() => setDebugOpen((v) => !v)}
           onToggleTouch={() => setShowTouchControls((v) => !v)}
           onTogglePause={handleTogglePause}
-        />
-      )}
-
-      {/* Collapsible Sprite & Pivot Inspector Panel */}
-      {ready && debugOpen && (
-        <DebugPanel
-          snapshot={debugSnap}
-          options={debugOpts}
-          lang={lang}
-          onUpdateOptions={handleUpdateDebug}
-          onTriggerAnim={handleTriggerAnim}
-          onSpawnFireball={handleSpawnFireball}
-          onTriggerFinish={handleTriggerFinish}
-          onNextLevel={handleNextLevel}
-          onClose={() => setDebugOpen(false)}
+          onRetryLevel={handleRetryLevel}
         />
       )}
 
       {/* On-Screen Touch Controls (or compact Attack button on desktop) */}
       {ready && gameState === 'PLAYING' && showTouchControls ? (
         <TouchControls key={hud.loopCount} lang={lang} onAction={handleTouchAction} />
+      ) : null}
+
+      {ready && gameState === 'PLAYING' && hud.finalAttackAvailable ? (
+        <div
+          className={`pointer-events-none fixed inset-x-0 z-25 flex justify-center px-3 ${
+            showTouchControls ? 'bottom-28 sm:bottom-6' : 'bottom-5'
+          }`}
+        >
+          <button
+            type="button"
+            aria-label={t.finalAttackAria}
+            onClick={handleTriggerFinalAttack}
+            className="pixel-btn pointer-events-auto flex items-center gap-2 border-2 border-[#fff3b0] bg-[#dc2626] px-4 py-2.5 text-[#fff8e1] shadow-[0_4px_0_#7f1d1d] hover:bg-[#ef4444] active:translate-y-0.5"
+          >
+            <Flame className="h-4 w-4 text-[#ffd866]" />
+            <span className="font-pixel text-[11px] tracking-wide uppercase">
+              {t.finalAttackBtn}
+            </span>
+            <span className="hidden bg-[#7f1d1d]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#fef08a] sm:inline">
+              F / E
+            </span>
+          </button>
+        </div>
       ) : null}
 
       {ready && gameState === 'PLAYING' && !showTouchControls ? (
@@ -368,7 +404,7 @@ export default function App() {
             className="pixel-btn pointer-events-auto flex items-center gap-1.5 bg-[#c94324]/90 px-4 py-2.5 text-xs font-bold text-[#fff8e1] hover:bg-[#ea580c]"
           >
             <Flame className="h-4 w-4" />
-            <span className="font-pixel text-[10px]">Attack (J/Z)</span>
+            <span className="font-pixel text-[10px]">{t.attackLabel} (J/Z)</span>
           </button>
         </div>
       ) : null}
@@ -380,11 +416,31 @@ export default function App() {
           hud={hud}
           lang={lang}
           creatorLogo={creatorLogo}
+          clearedLevelsCount={clearedLevels.length}
+          hasSavedProgress={clearedLevels.length > 0 || hud.highestLevel > 1 || hud.score > 0}
           onChangeLang={handleChangeLang}
           onStart={handleStart}
           onResume={handleResume}
           onNextLevel={handleNextLevel}
-          onRestart={handleStart}
+          onRetryLevel={handleRetryLevel}
+          onResetProgress={handleResetProgress}
+          onOpenLevelSelect={() => setLevelMenuOpen(true)}
+        />
+      )}
+
+      {/* Cleared Levels Replay Menu */}
+      {ready && (
+        <LevelSelectModal
+          open={levelMenuOpen}
+          lang={lang}
+          gameState={gameState}
+          currentLevel={hud.loopCount}
+          highestLevel={hud.highestLevel}
+          score={hud.score}
+          clearedLevels={clearedLevels}
+          onSelectLevel={handleSelectLevel}
+          onResetProgress={handleResetProgress}
+          onClose={() => setLevelMenuOpen(false)}
         />
       )}
     </main>

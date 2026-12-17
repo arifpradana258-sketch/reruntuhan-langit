@@ -1,5 +1,5 @@
 import { gameAudio } from './audio';
-import { generateLevel, type LevelBlueprint } from './levelData';
+import { generateLevel, GROUND_Y, type LevelBlueprint } from './levelData';
 import {
   createWorldArtBank,
   drawCollectible,
@@ -13,11 +13,15 @@ import {
 } from './pixelWorldArt';
 import type {
   AnimationName,
+  BossAnimName,
+  BossProjectileEntity,
+  ClearedLevelRecord,
   DebugOptions,
   DebugSnapshot,
   ExplosionEntity,
   FireballEntity,
   GameState,
+  GolemBox,
   HudSnapshot,
   InputState,
   LoadedSpriteAssets,
@@ -40,10 +44,43 @@ const STAND_H = 118;
 const CROUCH_W = 44;
 const CROUCH_H = 90;
 
+export const GOLEM_SCALE = 2.1;
+
+interface BossState {
+  x: number;
+  y: number;
+  vx: number;
+  facing: 'right' | 'left';
+  hp: number;
+  maxHp: number;
+  anim: BossAnimName;
+  framePos: number;
+  frameElapsedMs: number;
+  stateTimer: number;
+  idleDuration: number;
+  walkDuration: number;
+  attackCooldown: number;
+  staggerCooldown: number;
+  hurtFlashTimer: number;
+  slamHitApplied: boolean;
+  slamShakeFired: boolean;
+  projectileFired: boolean;
+  defeatHoldTimer: number;
+  defeatFinished: boolean;
+}
+
 export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
   onDebugUpdate: (debug: DebugSnapshot) => void;
   onStateChange: (state: GameState) => void;
+  onLevelCleared?: (record: ClearedLevelRecord) => void;
+}
+
+export interface EngineInitOptions {
+  initialLevel?: number;
+  initialHighestLevel?: number;
+  initialScore?: number;
+  initialState?: GameState;
 }
 
 export class GameEngine {
@@ -60,6 +97,9 @@ export class GameEngine {
 
   private gameState: GameState = 'TITLE_MENU';
   private loopCount = 1;
+  private highestLevel = 1;
+  private score = 0;
+  private levelStartScore = 0;
   private levelSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -67,6 +107,7 @@ export class GameEngine {
   private elapsedRunTime = 0;
   private hitstopTimer = 0;
   private shakeTimer = 0;
+  private shakeDuration = 0.24;
   private shakeMagnitude = 0;
 
   // Player state (x, y is the exact pivot [72, 188] foot contact position)
@@ -78,6 +119,7 @@ export class GameEngine {
   private grounded = false;
   private crouching = false;
   private coyoteTimer = 0;
+  private airJumpsRemaining = 1;
   private invulnTimer = 0;
   private energy = 100;
   private readonly maxEnergy = 100;
@@ -100,8 +142,28 @@ export class GameEngine {
   private nextProjectileId = 1;
   private defeatedHazards = 0;
 
-  // Camera
+  // Final Attack state (final_attack.json)
+  private finalAttackActive = false;
+  private finalAttackUsed = false;
+  private finalAttackFrame = 0;
+  private finalAttackElapsedMs = 0;
+  private finalAttackHitboxActive = false;
+  private finalAttackHitCooldown = 0;
+  private finalAttackHitBox: GolemBox | null = null;
+  private finalAttackExtendToEdge = false;
+  private finalAttackDurationsMs: number[] = [];
+
+  // Stone Golem Boss (every 5th level)
+  private boss: BossState | null = null;
+  private bossProjectiles: BossProjectileEntity[] = [];
+
+  // Camera & Cinematic Zoom
   private camX = 0;
+  private camZoom = 1;
+  private camZoomFrom = 1;
+  private camZoomTarget = 1;
+  private camZoomElapsed = 0;
+  private camZoomDuration = 0;
 
   // Particles
   private particles: Particle[] = [];
@@ -128,7 +190,12 @@ export class GameEngine {
 
   private hudSyncAccumulator = 0;
 
-  constructor(canvas: HTMLCanvasElement, sprites: LoadedSpriteAssets, callbacks: EngineCallbacks) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    sprites: LoadedSpriteAssets,
+    callbacks: EngineCallbacks,
+    initOptions?: EngineInitOptions,
+  ) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
@@ -137,11 +204,23 @@ export class GameEngine {
 
     this.sprites = sprites;
     this.art = createWorldArtBank();
+
+    const startLevel = Math.max(1, Math.floor(initOptions?.initialLevel ?? 1));
+    const startHighest = Math.max(startLevel, Math.floor(initOptions?.initialHighestLevel ?? startLevel));
+    const startScore = Math.max(0, Math.floor(initOptions?.initialScore ?? 0));
+    const startState: GameState = initOptions?.initialState ?? 'TITLE_MENU';
+
+    this.loopCount = startLevel;
+    this.highestLevel = startHighest;
+    this.score = startScore;
+    this.levelStartScore = startScore;
+    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
     this.level = generateLevel(this.loopCount, this.levelSeed);
     this.callbacks = callbacks;
+    this.finalAttackDurationsMs = this.buildFinalAttackDurations();
 
     this.resizeToContainer();
-    this.resetWorldState('TITLE_MENU');
+    this.resetWorldState(startState);
   }
 
   public start() {
@@ -198,7 +277,7 @@ export class GameEngine {
 
   public setState(next: GameState) {
     if (next === 'PLAYING' && (this.gameState === 'TITLE_MENU' || this.gameState === 'GAME_OVER' || this.gameState === 'LEVEL_COMPLETE')) {
-      this.restartFromLevelOne();
+      this.restartCurrentLevel();
       return;
     }
     this.gameState = next;
@@ -206,26 +285,61 @@ export class GameEngine {
   }
 
   public restartGame() {
-    this.restartFromLevelOne();
+    this.restartCurrentLevel();
+  }
+
+  public restartCurrentLevel() {
+    this.score = this.levelStartScore;
+    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.resetWorldState('PLAYING');
   }
 
   public restartFromLevelOne() {
+    this.resetProgress('PLAYING');
+  }
+
+  public resetProgress(targetState: GameState = 'PLAYING') {
     this.loopCount = 1;
+    this.highestLevel = 1;
+    this.score = 0;
+    this.levelStartScore = 0;
     this.levelSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-    this.resetWorldState('PLAYING');
+    this.resetWorldState(targetState);
   }
 
   public nextLevel() {
     this.loopCount += 1;
+    this.highestLevel = Math.max(this.highestLevel, this.loopCount);
+    this.levelStartScore = this.score;
+    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.resetWorldState('PLAYING');
+  }
+
+  public startAtLevel(targetLevel: number) {
+    this.loopCount = Math.max(1, Math.floor(targetLevel));
+    this.highestLevel = Math.max(this.highestLevel, this.loopCount);
+    this.levelStartScore = this.score;
     this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
     this.resetWorldState('PLAYING');
   }
 
   public triggerFinishOverlay() {
+    if (this.gameState === 'LEVEL_COMPLETE') return;
     this.gameState = 'LEVEL_COMPLETE';
+    this.score += 250 * this.loopCount;
+    this.highestLevel = Math.max(this.highestLevel, this.loopCount + 1);
     gameAudio.playVictory();
     this.emitHudSnapshot();
     this.emitDebugSnapshot();
+    const collected = this.level.collectibles.filter((c) => c.collected).length;
+    this.callbacks.onLevelCleared?.({
+      level: this.loopCount,
+      bestTimeSeconds: Math.floor(this.elapsedRunTime),
+      bestRelics: collected,
+      totalRelics: this.level.collectibles.length,
+      score: this.score,
+      clearedAt: Date.now(),
+    });
     this.callbacks.onStateChange('LEVEL_COMPLETE');
   }
 
@@ -294,6 +408,111 @@ export class GameEngine {
     this.emitDebugSnapshot();
   }
 
+  public canTriggerFinalAttack(): boolean {
+    if (this.gameState !== 'PLAYING' || !this.boss) return false;
+    if (this.boss.anim === 'defeat' || this.boss.hp <= 0) return false;
+    if (this.finalAttackUsed || this.finalAttackActive) return false;
+    return this.boss.hp / this.boss.maxHp <= 0.25;
+  }
+
+  public triggerFinalAttack(): boolean {
+    if (!this.canTriggerFinalAttack()) return false;
+    const boss = this.boss!;
+    if (Math.abs(boss.x - this.px) > 10) {
+      this.facing = boss.x >= this.px ? 'right' : 'left';
+    }
+
+    this.attacking = false;
+    this.attackShotFired = false;
+    this.attackFrameElapsedMs = 0;
+    this.crouching = false;
+    this.vx = 0;
+    this.input.jumpBufferedTimer = 0;
+    this.input.attackBufferedTimer = 0;
+
+    this.finalAttackActive = true;
+    this.finalAttackUsed = true;
+    this.finalAttackFrame = 0;
+    this.finalAttackElapsedMs = 0;
+    this.finalAttackHitboxActive = false;
+    this.finalAttackHitCooldown = 0;
+    this.finalAttackHitBox = null;
+    this.finalAttackExtendToEdge = false;
+
+    this.invulnTimer = Math.max(this.invulnTimer, 3.6);
+    this.currentAnim = 'finalAttack';
+    this.frameIndex = 0;
+    this.animTimer = 0;
+    this.lastStepFrame = -1;
+
+    this.applyFinalAttackFrameEvents(0);
+    gameAudio.playFireball();
+    this.spawnDustBurst(this.px, this.py - 60, 14, '#fb923c');
+    this.emitHudSnapshot();
+    this.emitDebugSnapshot();
+    return true;
+  }
+
+  private buildFinalAttackDurations(): number[] {
+    const cfg = this.sprites.finalAttack.config;
+    const durations = new Array<number>(cfg.frames.length).fill(240);
+    for (const phase of cfg.animation.phases) {
+      for (let i = 0; i < phase.frames.length; i++) {
+        const idx = phase.frames[i];
+        durations[idx] = phase.durationsMs[i] ?? 240;
+      }
+    }
+    return durations;
+  }
+
+  private triggerShake(durationSec: number, magnitude: number) {
+    this.shakeTimer = Math.max(this.shakeTimer, durationSec);
+    this.shakeDuration = Math.max(this.shakeTimer, durationSec);
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, magnitude);
+  }
+
+  private startCameraZoom(targetZoom: number, easeMs: number) {
+    this.camZoomFrom = this.camZoom;
+    this.camZoomTarget = targetZoom;
+    this.camZoomElapsed = 0;
+    this.camZoomDuration = Math.max(0.01, easeMs / 1000);
+  }
+
+  private updateCameraZoom(dt: number) {
+    if (this.camZoomDuration > 0 && this.camZoomElapsed < this.camZoomDuration) {
+      this.camZoomElapsed = Math.min(this.camZoomDuration, this.camZoomElapsed + dt);
+      const t = this.camZoomElapsed / this.camZoomDuration;
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.camZoom = this.camZoomFrom + (this.camZoomTarget - this.camZoomFrom) * eased;
+    } else {
+      this.camZoom = this.camZoomTarget;
+    }
+  }
+
+  private applyFinalAttackFrameEvents(frameIdx: number) {
+    const events = this.sprites.finalAttack.config.events;
+    for (const ev of events) {
+      if (ev.frame !== frameIdx) continue;
+      if (ev.type === 'cameraZoom') {
+        this.startCameraZoom(ev.zoom ?? 1.0, ev.easeMs ?? 400);
+      } else if (ev.type === 'cameraShake') {
+        this.triggerShake((ev.durationMs ?? 900) / 1000, 11);
+        gameAudio.playExplosion();
+        const dir = this.facing === 'right' ? 1 : -1;
+        this.spawnDustBurst(this.px + dir * 70, this.py - 84, 24, '#ffd447');
+      } else if (ev.type === 'hitboxOn') {
+        this.finalAttackHitboxActive = true;
+        this.finalAttackHitBox = ev.box ?? null;
+        this.finalAttackExtendToEdge = Boolean(ev.extendToScreenEdge);
+        this.finalAttackHitCooldown = 0;
+      } else if (ev.type === 'hitboxOff') {
+        this.finalAttackHitboxActive = false;
+        this.finalAttackHitBox = null;
+        this.finalAttackExtendToEdge = false;
+      }
+    }
+  }
+
   private resetWorldState(targetState: GameState) {
     this.level = generateLevel(this.loopCount, this.levelSeed);
     this.px = this.level.spawnX;
@@ -304,6 +523,7 @@ export class GameEngine {
     this.grounded = true;
     this.crouching = false;
     this.coyoteTimer = 0.1;
+    this.airJumpsRemaining = 1;
     this.invulnTimer = 0;
     this.energy = this.maxEnergy;
     this.spawnX = this.level.spawnX;
@@ -312,17 +532,63 @@ export class GameEngine {
     this.elapsedRunTime = 0;
     this.hitstopTimer = 0;
     this.shakeTimer = 0;
+    this.shakeDuration = 0.24;
+    this.shakeMagnitude = 0;
     this.particles = [];
     this.fireballs = [];
     this.explosions = [];
+    this.bossProjectiles = [];
     this.defeatedHazards = 0;
     this.attacking = false;
     this.attackShotFired = false;
     this.attackFrameElapsedMs = 0;
+    this.finalAttackActive = false;
+    this.finalAttackUsed = false;
+    this.finalAttackFrame = 0;
+    this.finalAttackElapsedMs = 0;
+    this.finalAttackHitboxActive = false;
+    this.finalAttackHitCooldown = 0;
+    this.finalAttackHitBox = null;
+    this.finalAttackExtendToEdge = false;
     this.currentAnim = 'idle';
     this.animTimer = 0;
     this.frameIndex = 0;
     this.camX = 0;
+    this.camZoom = 1;
+    this.camZoomFrom = 1;
+    this.camZoomTarget = 1;
+    this.camZoomElapsed = 0;
+    this.camZoomDuration = 0;
+
+    if (this.level.isBossLevel) {
+      const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
+      const maxHp = 120 + (bossTier - 1) * 45;
+      this.boss = {
+        x: this.level.bossSpawnX ?? 1040,
+        y: this.level.bossSpawnY ?? GROUND_Y,
+        vx: 0,
+        facing: 'left',
+        hp: maxHp,
+        maxHp,
+        anim: 'idle',
+        framePos: 0,
+        frameElapsedMs: 0,
+        stateTimer: 0,
+        idleDuration: 0.75,
+        walkDuration: 0,
+        attackCooldown: 1.0,
+        staggerCooldown: 0,
+        hurtFlashTimer: 0,
+        slamHitApplied: false,
+        slamShakeFired: false,
+        projectileFired: false,
+        defeatHoldTimer: 0,
+        defeatFinished: false,
+      };
+    } else {
+      this.boss = null;
+    }
+
     this.clearInputs();
 
     this.gameState = targetState;
@@ -367,12 +633,20 @@ export class GameEngine {
     }
 
     if (!this.debugOpts.manualMode) {
-      if (this.input.attackBufferedTimer > 0 && !this.attacking) {
+      const lockedByFinalAttack =
+        this.finalAttackActive && this.sprites.finalAttack.config.animation.lockInput;
+      if (lockedByFinalAttack) {
+        this.input.attackBufferedTimer = 0;
+        this.input.jumpBufferedTimer = 0;
+      } else if (this.input.attackBufferedTimer > 0 && !this.attacking) {
         this.input.attackBufferedTimer = 0;
         this.startAttackAnimation();
       }
       this.updatePhysics(dt);
       this.updateWorldInteractions(dt);
+      this.updateFinalAttackCombat(dt);
+      this.updateBoss(dt);
+      this.updateBossProjectiles(dt);
     } else {
       // Still allow camera and world animations while testing sprite frames
       this.updateHazards(dt);
@@ -381,6 +655,7 @@ export class GameEngine {
     this.updateAnimation(dt);
     this.updateProjectiles(dt);
     this.updateParticles(dt);
+    this.updateCameraZoom(dt);
 
     // Smooth camera follow
     const targetCamX = Math.max(0, Math.min(this.level.worldWidth - this.viewW, this.px - this.viewW * 0.38));
@@ -412,14 +687,16 @@ export class GameEngine {
 
   private updatePhysics(dt: number) {
     const wasGrounded = this.grounded;
+    const lockedByFinalAttack =
+      this.finalAttackActive && this.sprites.finalAttack.config.animation.lockInput;
 
     // Determine crouch state (held down on ground, or forced by low archway ceiling)
-    const wantsCrouch = this.grounded && this.input.down;
+    const wantsCrouch = !lockedByFinalAttack && this.grounded && this.input.down;
     const forcedCrouch = this.crouching && !this.hasOverheadClearance(this.px, this.py);
-    this.crouching = wantsCrouch || forcedCrouch;
+    this.crouching = !lockedByFinalAttack && (wantsCrouch || forcedCrouch);
 
     // Horizontal movement
-    const dir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
+    const dir = lockedByFinalAttack ? 0 : (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     if (dir !== 0) {
       this.facing = dir > 0 ? 'right' : 'left';
       const maxSpeed = this.crouching ? CROUCH_RUN_SPEED : MAX_RUN_SPEED;
@@ -437,25 +714,39 @@ export class GameEngine {
       }
     }
 
-    // Coyote time
+    // Coyote time & reset air jump while grounded
     if (this.grounded) {
       this.coyoteTimer = 0.11;
+      this.airJumpsRemaining = 1;
     } else {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
 
-    // Jump execution (coyote + input buffer, blocked if head has no clearance)
-    if (this.input.jumpBufferedTimer > 0 && this.coyoteTimer > 0 && this.hasOverheadClearance(this.px, this.py)) {
-      this.vy = JUMP_VELOCITY;
-      this.grounded = false;
-      this.crouching = false;
-      this.coyoteTimer = 0;
-      this.input.jumpBufferedTimer = 0;
-      if (!this.attacking) {
-        this.setAnimation('lompat');
+    // Jump & Double Jump execution (ground/coyote jump first, then 1 mid-air double jump)
+    if (!lockedByFinalAttack && this.input.jumpBufferedTimer > 0 && this.hasOverheadClearance(this.px, this.py)) {
+      if (this.coyoteTimer > 0) {
+        this.vy = JUMP_VELOCITY;
+        this.grounded = false;
+        this.crouching = false;
+        this.coyoteTimer = 0;
+        this.input.jumpBufferedTimer = 0;
+        if (!this.attacking) {
+          this.setAnimation('lompat');
+        }
+        gameAudio.playJump();
+        this.spawnDustBurst(this.px, this.py, 7, '#d9f0c2');
+      } else if (this.airJumpsRemaining > 0) {
+        this.vy = Math.round(JUMP_VELOCITY * 0.94);
+        this.grounded = false;
+        this.crouching = false;
+        this.airJumpsRemaining -= 1;
+        this.input.jumpBufferedTimer = 0;
+        if (!this.attacking) {
+          this.setAnimation('lompat');
+        }
+        gameAudio.playJump();
+        this.spawnDustBurst(this.px, this.py - 4, 10, '#8ce6ff');
       }
-      gameAudio.playJump();
-      this.spawnDustBurst(this.px, this.py, 7, '#d9f0c2');
     }
 
     // Variable jump height (short hop when releasing jump early)
@@ -532,6 +823,7 @@ export class GameEngine {
 
     // Landing feedback & transition from lompat -> idle/jalan/jongkok
     if (!wasGrounded && this.grounded) {
+      this.airJumpsRemaining = 1;
       gameAudio.playLand();
       this.spawnDustBurst(this.px, this.py, 8, '#cbe8b4');
     }
@@ -542,8 +834,8 @@ export class GameEngine {
       return;
     }
 
-    // Select automatic gameplay animation unless attacking
-    if (!this.attacking) {
+    // Select automatic gameplay animation unless attacking or performing Final Attack
+    if (!this.attacking && !this.finalAttackActive) {
       const moveDir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
       const targetAnim: AnimationName = !this.grounded
         ? 'lompat'
@@ -640,6 +932,7 @@ export class GameEngine {
         if (dx * dx + dy * dy <= hitR * hitR) {
           this.level.hazards.splice(hIdx, 1);
           this.defeatedHazards++;
+          this.score += 100;
           this.energy = Math.min(this.maxEnergy, this.energy + 10);
           this.hitstopTimer = 0.035;
           this.shakeTimer = 0.14;
@@ -649,6 +942,53 @@ export class GameEngine {
           this.emitHudSnapshot();
           exploded = true;
           break;
+        }
+      }
+      if (exploded) continue;
+
+      // Check collision with Stone Golem Boss hurtbox
+      if (this.boss && this.boss.anim !== 'defeat') {
+        const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
+        const hurtRect = this.getScaledBossBox(
+          this.boss.x,
+          this.boss.y,
+          bossDir,
+          this.sprites.golem.config.hurtbox,
+        );
+        const closestX = Math.max(hurtRect.left, Math.min(fb.x, hurtRect.right));
+        const closestY = Math.max(hurtRect.top, Math.min(fb.y, hurtRect.bottom));
+        const dx = fb.x - closestX;
+        const dy = fb.y - closestY;
+        if (dx * dx + dy * dy <= 22 * 22) {
+          this.boss.hp = Math.max(0, this.boss.hp - 15);
+          this.boss.hurtFlashTimer = 0.18;
+          this.score += 25;
+          this.energy = Math.min(this.maxEnergy, this.energy + 6);
+          this.hitstopTimer = 0.035;
+          this.triggerShake(0.14, 4);
+          this.spawnExplosion(fb.x, fb.y, fb.dir);
+          this.spawnDustBurst(fb.x, fb.y, 8, '#cbd5e1');
+          this.fireballs.splice(i, 1);
+
+          if (this.boss.hp <= 0) {
+            this.setBossAnim(this.boss, 'defeat');
+            this.boss.vx = 0;
+            this.bossProjectiles = [];
+            this.defeatedHazards++;
+            this.score += 500;
+            this.energy = Math.min(this.maxEnergy, this.energy + 25);
+            this.triggerShake(0.36, 8);
+            this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 24, '#ffd95e');
+          } else if (
+            (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
+            this.boss.staggerCooldown <= 0
+          ) {
+            this.setBossAnim(this.boss, 'hurt');
+            this.boss.staggerCooldown = 1.4;
+          }
+
+          this.emitHudSnapshot();
+          exploded = true;
         }
       }
       if (exploded) continue;
@@ -700,8 +1040,141 @@ export class GameEngine {
     this.lastStepFrame = -1;
   }
 
+  private getFinalAttackWorldHitbox() {
+    if (!this.finalAttackActive || !this.finalAttackHitboxActive || !this.finalAttackHitBox) {
+      return null;
+    }
+    const cfg = this.sprites.finalAttack.config;
+    const scale = PLAYER_SCALE * (cfg.meta.suggestedScale || 1);
+    const dir: 1 | -1 = this.facing === 'right' ? 1 : -1;
+    const box = this.finalAttackHitBox;
+
+    const zoomFactor = Math.min(1, Math.max(0.5, this.camZoom));
+    const worldLeftEdge = this.camX - this.viewW * (1 / zoomFactor - 1) * 0.5 - 240;
+    const worldRightEdge = this.camX + this.viewW / zoomFactor + 240;
+
+    let left: number;
+    let right: number;
+    if (dir === 1) {
+      left = this.px + box.x * scale;
+      right = this.finalAttackExtendToEdge
+        ? Math.max(left + box.width * scale, worldRightEdge)
+        : left + box.width * scale;
+    } else {
+      right = this.px - box.x * scale;
+      left = this.finalAttackExtendToEdge
+        ? Math.min(right - box.width * scale, worldLeftEdge)
+        : right - box.width * scale;
+    }
+
+    const top = this.py + box.y * scale;
+    const bottom = top + box.height * scale;
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+
+  private updateFinalAttackCombat(dt: number) {
+    if (this.finalAttackHitCooldown > 0) {
+      this.finalAttackHitCooldown = Math.max(0, this.finalAttackHitCooldown - dt);
+    }
+
+    const beamRect = this.getFinalAttackWorldHitbox();
+    if (!beamRect) return;
+
+    // Vaporize incoming boss projectiles caught inside the beam
+    for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
+      const proj = this.bossProjectiles[i];
+      if (
+        proj.x >= beamRect.left &&
+        proj.x <= beamRect.right &&
+        proj.y >= beamRect.top &&
+        proj.y <= beamRect.bottom
+      ) {
+        this.spawnDustBurst(proj.x, proj.y, 10, '#ffd447');
+        this.bossProjectiles.splice(i, 1);
+      }
+    }
+
+    // Apply Final Attack beam hit to Stone Golem Boss (with hitCooldown guard)
+    if (this.boss && this.boss.anim !== 'defeat' && this.finalAttackHitCooldown <= 0) {
+      const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
+      const hurtRect = this.getScaledBossBox(
+        this.boss.x,
+        this.boss.y,
+        bossDir,
+        this.sprites.golem.config.hurtbox,
+      );
+
+      if (
+        beamRect.right > hurtRect.left &&
+        beamRect.left < hurtRect.right &&
+        beamRect.bottom > hurtRect.top &&
+        beamRect.top < hurtRect.bottom
+      ) {
+        this.finalAttackHitCooldown = 0.45;
+        const damage = Math.max(60, Math.ceil(this.boss.maxHp * 0.35));
+        this.boss.hp = Math.max(0, this.boss.hp - damage);
+        this.boss.hurtFlashTimer = 0.32;
+        this.score += 150;
+        this.hitstopTimer = 0.055;
+        this.triggerShake(0.45, 10);
+
+        const impactX = Math.max(hurtRect.left, Math.min(hurtRect.right, this.boss.x));
+        const impactY = (hurtRect.top + hurtRect.bottom) * 0.5;
+        this.spawnExplosion(impactX, impactY, this.facing === 'right' ? 1 : -1);
+        this.spawnDustBurst(impactX, impactY, 22, '#ffd95e');
+
+        if (this.boss.hp <= 0) {
+          this.setBossAnim(this.boss, 'defeat');
+          this.boss.vx = 0;
+          this.bossProjectiles = [];
+          this.defeatedHazards++;
+          this.score += 1000;
+          this.energy = Math.min(this.maxEnergy, this.energy + 35);
+          this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 30, '#ffd95e');
+        } else if (this.boss.anim === 'idle' || this.boss.anim === 'walk') {
+          this.setBossAnim(this.boss, 'hurt');
+          this.boss.staggerCooldown = 1.6;
+        }
+        this.emitHudSnapshot();
+      }
+    }
+  }
+
   private updateAnimation(dt: number) {
     const animName = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
+
+    if (animName === 'finalAttack') {
+      const faCfg = this.sprites.finalAttack.config;
+      const totalFrames = this.sprites.finalAttack.frames.length || 1;
+      if (this.debugOpts.manualMode && this.debugOpts.pausedAnim) {
+        this.frameIndex = Math.max(0, Math.min(totalFrames - 1, this.debugOpts.manualFrameIndex));
+        return;
+      }
+
+      this.finalAttackElapsedMs += dt * 1000;
+      const durMs = this.finalAttackDurationsMs[this.finalAttackFrame] ?? 240;
+
+      if (this.finalAttackElapsedMs >= durMs) {
+        this.finalAttackElapsedMs -= durMs;
+        if (this.finalAttackFrame < totalFrames - 1) {
+          this.finalAttackFrame++;
+          this.frameIndex = this.finalAttackFrame;
+          this.applyFinalAttackFrameEvents(this.finalAttackFrame);
+        } else if (this.debugOpts.manualMode) {
+          this.frameIndex = totalFrames - 1;
+        } else {
+          this.finalAttackActive = false;
+          this.finalAttackHitboxActive = false;
+          this.finalAttackHitBox = null;
+          this.finalAttackExtendToEdge = false;
+          this.startCameraZoom(1.0, 300);
+          const nextAnim = (faCfg.animation.next as AnimationName | undefined) ?? 'idle';
+          this.setAnimation(this.grounded ? nextAnim : 'lompat');
+          this.emitHudSnapshot();
+        }
+      }
+      return;
+    }
 
     if (animName === 'serangan') {
       const sDef = this.sprites.attack.config.serangan;
@@ -865,6 +1338,7 @@ export class GameEngine {
       const dy = c.y - closestY;
       if (dx * dx + dy * dy <= 22 * 22) {
         c.collected = true;
+        this.score += c.kind === 'rune' ? 150 : 50;
         this.energy = Math.min(this.maxEnergy, this.energy + (c.kind === 'rune' ? 15 : 8));
         gameAudio.playCollect(c.kind === 'rune');
         this.spawnDustBurst(c.x, c.y, 12, c.kind === 'rune' ? '#ffd95e' : '#5cd0ff');
@@ -900,14 +1374,310 @@ export class GameEngine {
       }
     }
 
-    // Finish Sanctuary Portal
-    if (Math.abs(this.px - this.level.goalX) < 52 && Math.abs(this.py - this.level.goalY) < 76) {
-      this.gameState = 'LEVEL_COMPLETE';
-      gameAudio.playVictory();
+    // Finish Sanctuary Portal (regular levels only; boss levels complete upon Golem defeat animation)
+    if (
+      !this.level.isBossLevel &&
+      Math.abs(this.px - this.level.goalX) < 52 &&
+      Math.abs(this.py - this.level.goalY) < 76
+    ) {
       this.spawnDustBurst(this.level.goalX, this.level.goalY - 60, 28, '#ffd95e');
-      this.emitHudSnapshot();
-      this.emitDebugSnapshot();
-      this.callbacks.onStateChange('LEVEL_COMPLETE');
+      this.triggerFinishOverlay();
+    }
+  }
+
+  private getScaledBossBox(
+    originX: number,
+    originY: number,
+    dir: 1 | -1,
+    box: GolemBox,
+  ) {
+    const w = box.width * GOLEM_SCALE;
+    const h = box.height * GOLEM_SCALE;
+    const left =
+      dir === 1
+        ? originX + box.x * GOLEM_SCALE
+        : originX - (box.x + box.width) * GOLEM_SCALE;
+    const top = originY + box.y * GOLEM_SCALE;
+    return {
+      left,
+      top,
+      right: left + w,
+      bottom: top + h,
+      width: w,
+      height: h,
+    };
+  }
+
+  private setBossAnim(boss: BossState, nextAnim: BossAnimName) {
+    boss.anim = nextAnim;
+    boss.framePos = 0;
+    boss.frameElapsedMs = 0;
+    boss.stateTimer = 0;
+    boss.slamHitApplied = false;
+    boss.slamShakeFired = false;
+    boss.projectileFired = false;
+    if (nextAnim === 'idle') {
+      boss.idleDuration = 0.42 + Math.random() * 0.42;
+    } else if (nextAnim === 'walk') {
+      boss.walkDuration = 0.75 + Math.random() * 0.65;
+    }
+  }
+
+  private updateBoss(dt: number) {
+    const boss = this.boss;
+    if (!boss || this.gameState !== 'PLAYING') return;
+
+    const cfg = this.sprites.golem.config;
+    const animDef = cfg.animations[boss.anim];
+    const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
+
+    if (boss.hurtFlashTimer > 0) {
+      boss.hurtFlashTimer = Math.max(0, boss.hurtFlashTimer - dt);
+    }
+    if (boss.attackCooldown > 0) {
+      boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
+    }
+    if (boss.staggerCooldown > 0) {
+      boss.staggerCooldown = Math.max(0, boss.staggerCooldown - dt);
+    }
+    boss.stateTimer += dt;
+
+    // Defeat sequence (holdLastFrame -> complete level right after defeat ends)
+    if (boss.anim === 'defeat') {
+      const frameDurMs = 1000 / animDef.fps;
+      if (boss.framePos < animDef.frames.length - 1) {
+        boss.frameElapsedMs += dt * 1000;
+        if (boss.frameElapsedMs >= frameDurMs) {
+          boss.frameElapsedMs -= frameDurMs;
+          boss.framePos++;
+          this.spawnDustBurst(boss.x, boss.y - 24, 6, '#94a3b8');
+        }
+      } else {
+        boss.defeatHoldTimer += dt;
+        if (boss.defeatHoldTimer >= 0.65 && !this.finalAttackActive && !boss.defeatFinished) {
+          boss.defeatFinished = true;
+          this.spawnDustBurst(boss.x, boss.y - 40, 26, '#ffd95e');
+          this.triggerFinishOverlay();
+        }
+      }
+      return;
+    }
+
+    const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+    const activeW = this.crouching ? CROUCH_W : STAND_W;
+    const activeH = this.crouching ? CROUCH_H : STAND_H;
+    const pLeft = this.px - activeW / 2;
+    const pRight = this.px + activeW / 2;
+    const pTop = this.py - activeH;
+    const pBottom = this.py;
+
+    // Process frame events (cameraShake, hitbox, spawnProjectile)
+    if (animDef.events) {
+      for (const ev of animDef.events) {
+        if (ev.type === 'cameraShake' && boss.framePos === ev.frame && !boss.slamShakeFired) {
+          boss.slamShakeFired = true;
+          this.triggerShake((ev.durationMs ?? 250) / 1000, 8);
+          gameAudio.playLand();
+          this.spawnDustBurst(boss.x + dir * 24 * GOLEM_SCALE, boss.y, 18, '#d6ccb5');
+        } else if (
+          ev.type === 'hitbox' &&
+          ev.box &&
+          (ev.activeFrames ? ev.activeFrames.includes(boss.framePos) : boss.framePos === ev.frame) &&
+          !boss.slamHitApplied
+        ) {
+          const slamRect = this.getScaledBossBox(boss.x, boss.y, dir, ev.box);
+          if (
+            pRight > slamRect.left &&
+            pLeft < slamRect.right &&
+            pBottom > slamRect.top &&
+            pTop < slamRect.bottom &&
+            this.invulnTimer <= 0
+          ) {
+            boss.slamHitApplied = true;
+            this.applyDamage(25, false, Math.sign(this.px - boss.x) || dir);
+          }
+        } else if (
+          ev.type === 'spawnProjectile' &&
+          boss.framePos === ev.frame &&
+          !boss.projectileFired &&
+          ev.projectile &&
+          ev.offset
+        ) {
+          boss.projectileFired = true;
+          const pCfg = cfg.projectiles[ev.projectile];
+          const spawnX = boss.x + dir * ev.offset.x * GOLEM_SCALE;
+          const spawnY = boss.y + ev.offset.y * GOLEM_SCALE;
+          this.bossProjectiles.push({
+            id: this.nextProjectileId++,
+            kind: ev.projectile,
+            x: spawnX,
+            y: spawnY,
+            vx: dir * pCfg.speed * GOLEM_SCALE,
+            vy: (pCfg.launchVelocityY ?? 0) * GOLEM_SCALE,
+            gravity: pCfg.gravity * GOLEM_SCALE,
+            dir,
+          });
+          if (ev.projectile === 'laser') {
+            gameAudio.playFireball();
+            this.spawnDustBurst(spawnX, spawnY, 10, '#67e8f9');
+          } else {
+            gameAudio.playJump();
+            this.spawnDustBurst(spawnX, spawnY, 10, '#cbd5e1');
+          }
+        }
+      }
+    }
+
+    // Advance boss animation clock
+    const frameDurMs = animDef.durationsMs?.[boss.framePos] ?? 1000 / animDef.fps;
+    boss.frameElapsedMs += dt * 1000;
+    if (boss.frameElapsedMs >= frameDurMs) {
+      boss.frameElapsedMs -= frameDurMs;
+      if (boss.framePos < animDef.frames.length - 1) {
+        boss.framePos++;
+      } else if (animDef.loop) {
+        boss.framePos = 0;
+      } else {
+        const nextAnim = (animDef.next as BossAnimName | undefined) ?? 'idle';
+        this.setBossAnim(boss, nextAnim);
+        return;
+      }
+    }
+
+    // Movement & Attack Selection AI while in idle/walk
+    if (boss.anim === 'idle' || boss.anim === 'walk') {
+      if (this.px < boss.x - 8) {
+        boss.facing = 'left';
+      } else if (this.px > boss.x + 8) {
+        boss.facing = 'right';
+      }
+
+      const distToPlayer = Math.abs(this.px - boss.x);
+      const arenaMin = this.level.arenaMinX ?? 180;
+      const arenaMax = this.level.arenaMaxX ?? this.level.worldWidth - 140;
+
+      if (boss.anim === 'idle') {
+        boss.vx = 0;
+        if (boss.stateTimer >= boss.idleDuration) {
+          if (boss.attackCooldown <= 0) {
+            let chosenAttack: BossAnimName;
+            const roll = Math.random();
+            if (distToPlayer <= 175) {
+              chosenAttack = roll < 0.72 ? 'ground_slam' : 'laser_beam';
+            } else if (distToPlayer <= 440) {
+              chosenAttack = roll < 0.52 ? 'laser_beam' : 'boulder_toss';
+            } else if (roll < 0.35) {
+              // Walk closer if player is very far across the arena
+              this.setBossAnim(boss, 'walk');
+              return;
+            } else {
+              chosenAttack = roll < 0.68 ? 'boulder_toss' : 'laser_beam';
+            }
+
+            this.setBossAnim(boss, chosenAttack);
+            boss.attackCooldown = Math.max(0.85, 1.55 - (bossTier - 1) * 0.12);
+            return;
+          }
+          this.setBossAnim(boss, 'walk');
+        }
+      } else {
+        // Walk: close distance or keep healthy spacing
+        const walkSpeed = (78 + (bossTier - 1) * 10) * GOLEM_SCALE * 0.55;
+        const moveSign: 1 | -1 = this.px >= boss.x ? 1 : -1;
+        if (distToPlayer > 195) {
+          boss.vx = moveSign * walkSpeed;
+        } else if (distToPlayer < 105 && boss.attackCooldown > 0.25) {
+          boss.vx = -moveSign * walkSpeed * 0.7;
+        } else {
+          boss.vx = moveSign * walkSpeed * 0.5;
+        }
+
+        boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + boss.vx * dt));
+
+        if (
+          boss.stateTimer >= boss.walkDuration ||
+          (boss.attackCooldown <= 0 && distToPlayer <= 165)
+        ) {
+          this.setBossAnim(boss, 'idle');
+          if (boss.attackCooldown <= 0) {
+            boss.idleDuration = 0.22;
+          }
+        }
+      }
+    }
+
+    // Body contact damage with Golem inner hurtbox
+    if (this.invulnTimer <= 0 && boss.anim !== 'hurt') {
+      const currDir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+      const bodyRect = this.getScaledBossBox(boss.x, boss.y, currDir, cfg.hurtbox);
+      const padX = 12;
+      if (
+        pRight > bodyRect.left + padX &&
+        pLeft < bodyRect.right - padX &&
+        pBottom > bodyRect.top + 10 &&
+        pTop < bodyRect.bottom
+      ) {
+        this.applyDamage(20, false, Math.sign(this.px - boss.x) || -1);
+      }
+    }
+  }
+
+  private updateBossProjectiles(dt: number) {
+    if (this.gameState !== 'PLAYING' || this.bossProjectiles.length === 0) return;
+
+    const cfg = this.sprites.golem.config;
+    const activeW = this.crouching ? CROUCH_W : STAND_W;
+    const activeH = this.crouching ? CROUCH_H : STAND_H;
+    const pLeft = this.px - activeW / 2;
+    const pRight = this.px + activeW / 2;
+    const pTop = this.py - activeH;
+    const pBottom = this.py;
+
+    for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
+      const proj = this.bossProjectiles[i];
+      proj.x += proj.vx * dt;
+      proj.vy += proj.gravity * dt;
+      proj.y += proj.vy * dt;
+
+      const pCfg = cfg.projectiles[proj.kind];
+      const hitRect = this.getScaledBossBox(proj.x, proj.y, proj.dir, pCfg.hitbox);
+
+      // Hit player
+      if (
+        pRight > hitRect.left &&
+        pLeft < hitRect.right &&
+        pBottom > hitRect.top &&
+        pTop < hitRect.bottom
+      ) {
+        if (this.invulnTimer <= 0) {
+          this.applyDamage(proj.kind === 'boulder' ? 25 : 20, false, proj.dir);
+        }
+        this.spawnDustBurst(
+          proj.x,
+          proj.y,
+          12,
+          proj.kind === 'laser' ? '#67e8f9' : '#a8a29e',
+        );
+        this.bossProjectiles.splice(i, 1);
+        continue;
+      }
+
+      // Boulder impacts ground / solid surfaces
+      if (proj.kind === 'boulder' && hitRect.bottom >= GROUND_Y) {
+        gameAudio.playLand();
+        this.spawnDustBurst(proj.x, GROUND_Y - 4, 12, '#a8a29e');
+        this.bossProjectiles.splice(i, 1);
+        continue;
+      }
+
+      // World boundary cleanup
+      if (
+        proj.x < -140 ||
+        proj.x > this.level.worldWidth + 140 ||
+        proj.y > LOGICAL_HEIGHT + 120
+      ) {
+        this.bossProjectiles.splice(i, 1);
+      }
     }
   }
 
@@ -915,8 +1685,7 @@ export class GameEngine {
     this.energy = Math.max(0, this.energy - amount);
     this.invulnTimer = 1.25;
     this.hitstopTimer = 0.045;
-    this.shakeTimer = 0.24;
-    this.shakeMagnitude = 6;
+    this.triggerShake(0.24, 6);
     gameAudio.playHurt();
     this.spawnDustBurst(this.px, this.py - 45, 14, '#ff7357');
 
@@ -976,16 +1745,35 @@ export class GameEngine {
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
 
+    // Solid sky backdrop ensures zero exposed edges during extreme zoom-out or camera shake
+    ctx.fillStyle = '#58a4e6';
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+
     let shakeX = 0;
     let shakeY = 0;
-    if (this.shakeTimer > 0) {
-      const decay = this.shakeTimer / 0.24;
+    if (this.shakeTimer > 0 && this.shakeDuration > 0) {
+      const decay = Math.min(1, this.shakeTimer / this.shakeDuration);
       shakeX = Math.round((Math.random() - 0.5) * 2 * this.shakeMagnitude * decay);
       shakeY = Math.round((Math.random() - 0.5) * 2 * this.shakeMagnitude * decay);
     }
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
+
+    // Apply cinematic camera zoom (focuses on player during charge-up, widens toward arena center on release)
+    if (Math.abs(this.camZoom - 1) > 0.001) {
+      const playerSx = Math.max(this.viewW * 0.18, Math.min(this.viewW * 0.82, this.px - this.camX));
+      const playerSy = Math.max(
+        this.viewH * 0.28,
+        Math.min(this.viewH * 0.82, this.py - 72 + this.worldOffsetY),
+      );
+      const zoomInMix = this.camZoom >= 1 ? 1 : Math.max(0, (this.camZoom - 0.85) / 0.15);
+      const focusX = this.viewW * 0.5 + (playerSx - this.viewW * 0.5) * zoomInMix;
+      const focusY = this.viewH * 0.55 + (playerSy - this.viewH * 0.55) * zoomInMix;
+      ctx.translate(focusX, focusY);
+      ctx.scale(this.camZoom, this.camZoom);
+      ctx.translate(-focusX, -focusY);
+    }
 
     // 1. Sky, Clouds, Floating Islands, Far & Mid Rolling Hills
     drawSkyAndParallax(ctx, this.art, this.camX, this.worldOffsetY, this.viewW, this.viewH, this.simTime);
@@ -994,17 +1782,30 @@ export class GameEngine {
     ctx.save();
     ctx.translate(0, this.worldOffsetY);
 
+    // Extend boss arena ground edges subtly during camera zoom-out so grass & soil cover full viewport width
+    if (this.level.isBossLevel && this.camZoom < 0.99) {
+      const arenaGround = this.level.platforms[0];
+      if (arenaGround) {
+        drawPlatform(ctx, { ...arenaGround, id: 'arena_ext_l', x: -360, w: 360 }, this.camX);
+        drawPlatform(
+          ctx,
+          { ...arenaGround, id: 'arena_ext_r', x: this.level.worldWidth, w: 360 },
+          this.camX,
+        );
+      }
+    }
+
     // 2. World Props (giant weeping willow trees, stone statues, monoliths, Sanctuary Altar)
     for (const prop of this.level.props) {
       const sx = prop.x - this.camX;
-      if (sx > -380 && sx < this.viewW + 380) {
+      if (sx > -520 && sx < this.viewW + 520) {
         drawWorldProp(ctx, this.art, prop, this.camX);
       }
     }
 
     // 3. Platforms & Stone Stairs & Low Archways
     for (const plat of this.level.platforms) {
-      if (plat.x + plat.w >= this.camX - 40 && plat.x <= this.camX + this.viewW + 40) {
+      if (plat.x + plat.w >= this.camX - 320 && plat.x <= this.camX + this.viewW + 320) {
         drawPlatform(ctx, plat, this.camX);
       }
     }
@@ -1015,7 +1816,7 @@ export class GameEngine {
     // 5. Checkpoints glow runes
     for (const cp of this.level.checkpoints) {
       const sx = Math.round(cp.x - this.camX);
-      if (sx > -60 && sx < this.viewW + 60) {
+      if (sx > -320 && sx < this.viewW + 320) {
         ctx.fillStyle = cp.activated ? '#5ce1ff' : '#858ca3';
         ctx.fillRect(sx - 5, Math.round(cp.y - 84), 10, 12);
       }
@@ -1023,7 +1824,7 @@ export class GameEngine {
 
     // 5b. Animated Finish Portal Beacon at Sanctuary Altar
     const goalSx = Math.round(this.level.goalX - this.camX);
-    if (goalSx > -120 && goalSx < this.viewW + 120) {
+    if (goalSx > -320 && goalSx < this.viewW + 320) {
       const pulse = 0.22 + Math.sin(this.simTime * 4) * 0.08;
       ctx.fillStyle = `rgba(92, 208, 255, ${pulse})`;
       ctx.fillRect(goalSx - 14, Math.round(this.level.goalY - 260), 28, 175);
@@ -1036,21 +1837,25 @@ export class GameEngine {
 
     // 6. Collectibles & Hazards
     for (const c of this.level.collectibles) {
-      if (c.x > this.camX - 40 && c.x < this.camX + this.viewW + 40) {
+      if (c.x > this.camX - 320 && c.x < this.camX + this.viewW + 320) {
         drawCollectible(ctx, c, this.camX, this.simTime);
       }
     }
     for (const h of this.level.hazards) {
-      if (h.x > this.camX - 50 && h.x < this.camX + this.viewW + 50) {
+      if (h.x > this.camX - 320 && h.x < this.camX + this.viewW + 320) {
         drawHazard(ctx, h, this.camX, this.simTime);
       }
     }
 
+    // 6b. Stone Golem Boss (every 5th level)
+    this.drawBoss(ctx);
+
     // 7. Player Sprite (exact pivot placement + horizontal flip around pivot)
     this.drawPlayer(ctx);
 
-    // 7b. Fireball Projectiles & Explosions (bola_api.png / fallback scaled by skala=0.63)
+    // 7b. Fireball Projectiles, Boss Projectiles & Explosions
     this.drawProjectiles(ctx);
+    this.drawBossProjectiles(ctx);
 
     // 8. Pixel Particles
     for (const p of this.particles) {
@@ -1121,43 +1926,133 @@ export class GameEngine {
     }
   }
 
+  private drawBoss(ctx: CanvasRenderingContext2D) {
+    const boss = this.boss;
+    if (!boss) return;
+
+    const cfg = this.sprites.golem.config;
+    const animDef = cfg.animations[boss.anim];
+    const spriteIdx = animDef.frames[Math.min(animDef.frames.length - 1, boss.framePos)] ?? 0;
+    const frameCanvas = this.sprites.golem.frames[spriteIdx];
+    if (!frameCanvas) return;
+
+    const pivX = Math.round(cfg.meta.pivot[0] * GOLEM_SCALE);
+    const pivY = Math.round(cfg.meta.pivot[1] * GOLEM_SCALE);
+    const drawW = Math.round(cfg.meta.frameWidth * GOLEM_SCALE);
+    const drawH = Math.round(cfg.meta.frameHeight * GOLEM_SCALE);
+
+    const sx = Math.round(boss.x - this.camX);
+    const sy = Math.round(boss.y);
+
+    // Heavy boss shadow directly under pivot
+    ctx.fillStyle = boss.anim === 'defeat' ? 'rgba(18, 28, 22, 0.25)' : 'rgba(18, 28, 22, 0.42)';
+    ctx.fillRect(sx - 56, sy - 4, 112, 8);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (boss.facing === 'left') {
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
+
+    // Crisp damage flash without smooth blur
+    if (boss.hurtFlashTimer > 0 && Math.floor(boss.hurtFlashTimer * 30) % 2 === 0) {
+      ctx.globalAlpha = 0.5;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
+    }
+    ctx.restore();
+
+    if (this.debugOpts.showHitbox) {
+      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+      const hurt = this.getScaledBossBox(boss.x, boss.y, dir, cfg.hurtbox);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        Math.round(hurt.left - this.camX),
+        Math.round(hurt.top),
+        Math.round(hurt.width),
+        Math.round(hurt.height),
+      );
+    }
+  }
+
+  private drawBossProjectiles(ctx: CanvasRenderingContext2D) {
+    if (this.bossProjectiles.length === 0) return;
+
+    const cfg = this.sprites.golem.config;
+    const drawW = Math.round(cfg.meta.frameWidth * GOLEM_SCALE);
+    const drawH = Math.round(cfg.meta.frameHeight * GOLEM_SCALE);
+
+    for (const proj of this.bossProjectiles) {
+      const pCfg = cfg.projectiles[proj.kind];
+      const frameCanvas = this.sprites.golem.frames[pCfg.frame];
+      if (!frameCanvas) continue;
+
+      const pivX = Math.round(pCfg.pivot[0] * GOLEM_SCALE);
+      const pivY = Math.round(pCfg.pivot[1] * GOLEM_SCALE);
+      const sx = Math.round(proj.x - this.camX);
+      const sy = Math.round(proj.y);
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      if (proj.dir === -1) {
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
+      ctx.restore();
+    }
+  }
+
   private drawPlayer(ctx: CanvasRenderingContext2D) {
     const animName = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
+    const isFinalAttack = animName === 'finalAttack';
     const isAttack = animName === 'serangan';
     const isCrouchWalk = animName === 'jongkokJalan';
+    const faCfg = this.sprites.finalAttack.config;
     const attackCfg = this.sprites.attack.config;
     const cwCfg = this.sprites.crouchWalk.config;
-    const scale = isAttack
-      ? attackCfg.skala * PLAYER_SCALE
-      : isCrouchWalk
-        ? cwCfg.skala * PLAYER_SCALE
-        : PLAYER_SCALE;
+    const scale = isFinalAttack
+      ? PLAYER_SCALE * (faCfg.meta.suggestedScale || 1)
+      : isAttack
+        ? attackCfg.skala * PLAYER_SCALE
+        : isCrouchWalk
+          ? cwCfg.skala * PLAYER_SCALE
+          : PLAYER_SCALE;
 
-    const activeFrames = isAttack
-      ? this.sprites.attack.seranganFrames
-      : isCrouchWalk
-        ? this.sprites.crouchWalk.frames
-        : this.sprites.frames[animName];
+    const activeFrames = isFinalAttack
+      ? this.sprites.finalAttack.frames
+      : isAttack
+        ? this.sprites.attack.seranganFrames
+        : isCrouchWalk
+          ? this.sprites.crouchWalk.frames
+          : this.sprites.frames[animName];
     const safeIdx = Math.max(0, Math.min(activeFrames.length - 1, this.frameIndex));
     const frameCanvas = activeFrames[safeIdx] ?? activeFrames[0];
 
     if (!frameCanvas) return;
 
-    const rawPivot = isAttack
-      ? attackCfg.serangan.pivot
-      : isCrouchWalk
-        ? cwCfg.pivot
-        : this.sprites.config.pivot;
-    const rawW = isAttack
-      ? attackCfg.serangan.lebarFrame
-      : isCrouchWalk
-        ? cwCfg.lebarFrame
-        : this.sprites.config.frameWidth;
-    const rawH = isAttack
-      ? attackCfg.serangan.tinggiFrame
-      : isCrouchWalk
-        ? cwCfg.tinggiFrame
-        : this.sprites.config.frameHeight;
+    const rawPivot = isFinalAttack
+      ? faCfg.meta.pivot
+      : isAttack
+        ? attackCfg.serangan.pivot
+        : isCrouchWalk
+          ? cwCfg.pivot
+          : this.sprites.config.pivot;
+    const rawW = isFinalAttack
+      ? faCfg.meta.frameWidth
+      : isAttack
+        ? attackCfg.serangan.lebarFrame
+        : isCrouchWalk
+          ? cwCfg.lebarFrame
+          : this.sprites.config.frameWidth;
+    const rawH = isFinalAttack
+      ? faCfg.meta.frameHeight
+      : isAttack
+        ? attackCfg.serangan.tinggiFrame
+        : isCrouchWalk
+          ? cwCfg.tinggiFrame
+          : this.sprites.config.frameHeight;
 
     const pivotX = Math.round(rawPivot[0] * scale);
     const pivotY = Math.round(rawPivot[1] * scale);
@@ -1173,8 +2068,9 @@ export class GameEngine {
       ctx.fillRect(screenX - 15, screenY - 2, 30, 4);
     }
 
-    // Blink on invulnerability
-    const blinkHide = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 16) % 2 === 0;
+    // Blink on invulnerability (keep player solid during Final Attack spectacle)
+    const blinkHide =
+      !this.finalAttackActive && this.invulnTimer > 0 && Math.floor(this.invulnTimer * 16) % 2 === 0;
     if (!blinkHide) {
       ctx.save();
       ctx.translate(screenX, screenY);
@@ -1182,6 +2078,27 @@ export class GameEngine {
         ctx.scale(-1, 1);
       }
       ctx.drawImage(frameCanvas, -pivotX, -pivotY, drawW, drawH);
+
+      // Extend red fire beam seamlessly to screen edge on Final Attack beamExtension frame (frame 7)
+      if (isFinalAttack && safeIdx === faCfg.beamExtension.frame) {
+        const beamExt = faCfg.beamExtension;
+        const extStartX = Math.round(beamExt.offset.x * scale);
+        const extY = Math.round(beamExt.offset.y * scale);
+        const extH = Math.round(beamExt.height * scale);
+        const minZoom = Math.max(0.5, Math.min(1, this.camZoom));
+        const extW = Math.ceil(this.viewW / minZoom) + 420;
+        ctx.drawImage(
+          frameCanvas,
+          beamExt.sx,
+          0,
+          beamExt.width,
+          beamExt.height,
+          extStartX,
+          extY,
+          extW,
+          extH,
+        );
+      }
       ctx.restore();
     }
 
@@ -1194,6 +2111,24 @@ export class GameEngine {
       ctx.strokeStyle = '#4ade80';
       ctx.lineWidth = 2;
       ctx.strokeRect(screenX - w / 2, screenY - h, w, h);
+
+      const faBeam = this.getFinalAttackWorldHitbox();
+      if (faBeam) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+        ctx.fillRect(
+          Math.round(faBeam.left - this.camX),
+          Math.round(faBeam.top),
+          Math.round(faBeam.width),
+          Math.round(faBeam.height),
+        );
+        ctx.strokeStyle = '#ef4444';
+        ctx.strokeRect(
+          Math.round(faBeam.left - this.camX),
+          Math.round(faBeam.top),
+          Math.round(faBeam.width),
+          Math.round(faBeam.height),
+        );
+      }
     }
 
     if (this.debugOpts.showPivot) {
@@ -1240,9 +2175,13 @@ export class GameEngine {
 
   private emitHudSnapshot() {
     const collected = this.level.collectibles.filter((c) => c.collected).length;
-    const progress = Math.max(0, Math.min(100, Math.round((this.px / this.level.goalX) * 100)));
+    const progress = this.boss
+      ? Math.max(0, Math.min(100, Math.round(((this.boss.maxHp - this.boss.hp) / this.boss.maxHp) * 100)))
+      : Math.max(0, Math.min(100, Math.round((this.px / this.level.goalX) * 100)));
     this.callbacks.onHudUpdate({
       loopCount: this.loopCount,
+      highestLevel: this.highestLevel,
+      score: this.score,
       energy: this.energy,
       maxEnergy: this.maxEnergy,
       relics: collected,
@@ -1251,40 +2190,88 @@ export class GameEngine {
       elapsedSeconds: Math.floor(this.elapsedRunTime),
       checkpointIndex: this.checkpointIndex,
       defeatedHazards: this.defeatedHazards,
+      boss: this.boss
+        ? {
+            hp: this.boss.hp,
+            maxHp: this.boss.maxHp,
+            defeated: this.boss.anim === 'defeat',
+          }
+        : null,
+      finalAttackAvailable: this.canTriggerFinalAttack(),
+      finalAttackActive: this.finalAttackActive,
     });
   }
 
   private emitDebugSnapshot() {
     const anim = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
+    const isFinalAttack = anim === 'finalAttack';
     const isAttack = anim === 'serangan';
     const isCrouchWalk = anim === 'jongkokJalan';
+    const faCfg = this.sprites.finalAttack.config;
     const attackCfg = this.sprites.attack.config;
     const sDef = attackCfg.serangan;
     const cwCfg = this.sprites.crouchWalk.config;
     const cwAnim = cwCfg.animasi.jongkokJalan;
-    const baseDef = !isAttack && !isCrouchWalk ? this.sprites.config.animations[anim] : null;
-    const scale = isAttack
-      ? attackCfg.skala * PLAYER_SCALE
-      : isCrouchWalk
-        ? cwCfg.skala * PLAYER_SCALE
-        : PLAYER_SCALE;
+    const baseDef =
+      !isFinalAttack && !isAttack && !isCrouchWalk ? this.sprites.config.animations[anim] : null;
+    const scale = isFinalAttack
+      ? PLAYER_SCALE * (faCfg.meta.suggestedScale || 1)
+      : isAttack
+        ? attackCfg.skala * PLAYER_SCALE
+        : isCrouchWalk
+          ? cwCfg.skala * PLAYER_SCALE
+          : PLAYER_SCALE;
 
-    const totalFrames = isAttack
-      ? sDef.frames.length
-      : isCrouchWalk
-        ? this.sprites.crouchWalk.frames.length
-        : baseDef!.frames;
-    const durMs = isAttack
-      ? (sDef.frames[this.frameIndex]?.durasiMs ?? 120)
-      : isCrouchWalk
-        ? Math.round(1000 / cwAnim.fps)
-        : Math.round(1000 / baseDef!.fps);
-    const fps = isAttack ? Math.round(1000 / durMs) : isCrouchWalk ? cwAnim.fps : baseDef!.fps;
-    const loop = isAttack ? sDef.loop : isCrouchWalk ? cwAnim.loop : baseDef!.loop;
+    const totalFrames = isFinalAttack
+      ? this.sprites.finalAttack.frames.length
+      : isAttack
+        ? sDef.frames.length
+        : isCrouchWalk
+          ? this.sprites.crouchWalk.frames.length
+          : baseDef!.frames;
+    const durMs = isFinalAttack
+      ? (this.finalAttackDurationsMs[this.frameIndex] ?? 240)
+      : isAttack
+        ? (sDef.frames[this.frameIndex]?.durasiMs ?? 120)
+        : isCrouchWalk
+          ? Math.round(1000 / cwAnim.fps)
+          : Math.round(1000 / baseDef!.fps);
+    const fps = isFinalAttack
+      ? Math.round(1000 / durMs)
+      : isAttack
+        ? Math.round(1000 / durMs)
+        : isCrouchWalk
+          ? cwAnim.fps
+          : baseDef!.fps;
+    const loop = isFinalAttack
+      ? faCfg.animation.loop
+      : isAttack
+        ? sDef.loop
+        : isCrouchWalk
+          ? cwAnim.loop
+          : baseDef!.loop;
 
-    const rawPivot = isAttack ? sDef.pivot : isCrouchWalk ? cwCfg.pivot : this.sprites.config.pivot;
-    const rawW = isAttack ? sDef.lebarFrame : isCrouchWalk ? cwCfg.lebarFrame : this.sprites.config.frameWidth;
-    const rawH = isAttack ? sDef.tinggiFrame : isCrouchWalk ? cwCfg.tinggiFrame : this.sprites.config.frameHeight;
+    const rawPivot = isFinalAttack
+      ? faCfg.meta.pivot
+      : isAttack
+        ? sDef.pivot
+        : isCrouchWalk
+          ? cwCfg.pivot
+          : this.sprites.config.pivot;
+    const rawW = isFinalAttack
+      ? faCfg.meta.frameWidth
+      : isAttack
+        ? sDef.lebarFrame
+        : isCrouchWalk
+          ? cwCfg.lebarFrame
+          : this.sprites.config.frameWidth;
+    const rawH = isFinalAttack
+      ? faCfg.meta.frameHeight
+      : isAttack
+        ? sDef.tinggiFrame
+        : isCrouchWalk
+          ? cwCfg.tinggiFrame
+          : this.sprites.config.frameHeight;
 
     this.callbacks.onDebugUpdate({
       loopCount: this.loopCount,

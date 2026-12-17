@@ -38,6 +38,8 @@ export interface TranslationStrings {
   distanceLabel: string;
   timeLabel: string;
   enemiesLabel: string;
+  scoreLabel: string;
+  highestLabel: string;
   muteTitle: string;
   unmuteTitle: string;
   touchControlsTitle: string;
@@ -45,6 +47,12 @@ export interface TranslationStrings {
   debugTitle: string;
   debugShort: string;
   pauseTitle: string;
+  retryLevelBtn: string;
+  retryLevelShort: string;
+  resetProgressBtn: string;
+  bossPrefix: string;
+  bossGolemName: string;
+  bossDefeatedLabel: string;
   // Pause Overlay
   pausedTitle: string;
   pausedDesc: (region: number) => string;
@@ -58,12 +66,24 @@ export interface TranslationStrings {
   gameOverTitle: string;
   gameOverDesc: (region: number) => string;
   tryAgain: string;
+  // Cleared Levels Menu
+  levelSelectBtn: string;
+  levelSelectTitle: string;
+  levelSelectCount: (count: number) => string;
+  levelSelectEmpty: string;
+  startRegionOne: string;
+  levelClearedBadge: string;
+  levelReplayBtn: string;
+  levelCurrentBadge: string;
+  levelCloseBtn: string;
   // Touch Controls
   moveLeftAria: string;
   moveRightAria: string;
   crouchLabel: string;
   jumpLabel: string;
   attackLabel: string;
+  finalAttackBtn: string;
+  finalAttackAria: string;
   // Debug Panel
   debugPanelTitle: string;
   closeDebugAria: string;
@@ -97,13 +117,15 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameSubtitle:
       'Jelajahi padang reruntuhan kuno, lompati pulau melayang, dan kumpulkan relik langit menuju altar suci.',
     startGame: 'MULAI BERMAIN',
-    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Attack · Esc Jeda',
+    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Serang · Esc Jeda',
     createdBy: 'Dibuat oleh',
     regionWord: 'Wilayah',
     relicsLabel: 'Relik',
     distanceLabel: 'Jarak',
     timeLabel: 'Waktu',
     enemiesLabel: 'Musuh',
+    scoreLabel: 'Skor',
+    highestLabel: 'Tertinggi',
     muteTitle: 'Bisukan Suara',
     unmuteTitle: 'Aktifkan Suara',
     touchControlsTitle: 'Tombol Sentuh di Layar',
@@ -111,6 +133,12 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     debugTitle: 'Panel Uji Animasi & Pivot',
     debugShort: 'Uji Sprite',
     pauseTitle: 'Jeda (Esc)',
+    retryLevelBtn: 'Ulangi Level Ini',
+    retryLevelShort: 'Ulang Level',
+    resetProgressBtn: 'Reset Progres',
+    bossPrefix: 'BOS',
+    bossGolemName: 'GOLEM BATU',
+    bossDefeatedLabel: 'TUMBANG',
     pausedTitle: 'Permainan Dijeda',
     pausedDesc: (region) =>
       `Wilayah ${region} — Tekan Esc untuk melanjutkan atau mulai ulang dari awal.`,
@@ -124,11 +152,23 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameOverDesc: (region) =>
       `Tumbang di Wilayah ${region}. Bangkit kembali dari awal untuk menaklukkan reruntuhan!`,
     tryAgain: 'Coba Lagi',
+    levelSelectBtn: 'PILIH LEVEL',
+    levelSelectTitle: 'WILAYAH YANG DILEWATI',
+    levelSelectCount: (count) => `${count} Wilayah Selesai`,
+    levelSelectEmpty:
+      'Belum ada level yang selesai. Selesaikan Wilayah 1 terlebih dahulu untuk membukanya di sini!',
+    startRegionOne: 'Mulai Wilayah 1',
+    levelClearedBadge: 'Selesai',
+    levelReplayBtn: 'Ulangi',
+    levelCurrentBadge: 'Aktif',
+    levelCloseBtn: 'Tutup',
     moveLeftAria: 'Gerak Kiri',
     moveRightAria: 'Gerak Kanan',
     crouchLabel: 'Jongkok',
     jumpLabel: 'Lompat',
-    attackLabel: 'Attack',
+    attackLabel: 'Serang',
+    finalAttackBtn: 'Serangan Akhir',
+    finalAttackAria: 'Serangan Akhir (F atau E)',
     debugPanelTitle: 'Uji Animasi & Wilayah',
     closeDebugAria: 'Tutup Panel Uji',
     modeAuto: 'Otomatis',
@@ -166,6 +206,8 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     distanceLabel: 'Distance',
     timeLabel: 'Time',
     enemiesLabel: 'Enemies',
+    scoreLabel: 'Score',
+    highestLabel: 'Best',
     muteTitle: 'Mute Audio',
     unmuteTitle: 'Unmute Audio',
     touchControlsTitle: 'On-Screen Touch Controls',
@@ -173,6 +215,12 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     debugTitle: 'Sprite & Pivot Inspector',
     debugShort: 'Sprite Lab',
     pauseTitle: 'Pause (Esc)',
+    retryLevelBtn: 'Restart This Level',
+    retryLevelShort: 'Retry Level',
+    resetProgressBtn: 'Reset Progress',
+    bossPrefix: 'BOSS',
+    bossGolemName: 'STONE GOLEM',
+    bossDefeatedLabel: 'DEFEATED',
     pausedTitle: 'Game Paused',
     pausedDesc: (region) =>
       `Region ${region} — Press Esc to resume or restart from the beginning.`,
@@ -186,11 +234,23 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameOverDesc: (region) =>
       `Fallen in Region ${region}. Rise again from the start to conquer the ruins!`,
     tryAgain: 'Try Again',
+    levelSelectBtn: 'SELECT LEVEL',
+    levelSelectTitle: 'CLEARED REGIONS',
+    levelSelectCount: (count) => `${count} Regions Cleared`,
+    levelSelectEmpty:
+      'No levels cleared yet. Complete Region 1 first to unlock it in this menu!',
+    startRegionOne: 'Start Region 1',
+    levelClearedBadge: 'Cleared',
+    levelReplayBtn: 'Replay',
+    levelCurrentBadge: 'Active',
+    levelCloseBtn: 'Close',
     moveLeftAria: 'Move Left',
     moveRightAria: 'Move Right',
     crouchLabel: 'Crouch',
     jumpLabel: 'Jump',
     attackLabel: 'Attack',
+    finalAttackBtn: 'Final Attack',
+    finalAttackAria: 'Final Attack (F or E)',
     debugPanelTitle: 'Sprite & Region Lab',
     closeDebugAria: 'Close Inspector Panel',
     modeAuto: 'Auto',

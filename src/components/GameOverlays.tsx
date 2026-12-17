@@ -8,11 +8,15 @@ interface GameOverlaysProps {
   hud: HudSnapshot;
   lang: Language;
   creatorLogo: HTMLCanvasElement | null;
+  clearedLevelsCount: number;
+  hasSavedProgress: boolean;
   onChangeLang: (lang: Language) => void;
   onStart: () => void;
   onResume: () => void;
   onNextLevel: () => void;
-  onRestart: () => void;
+  onRetryLevel: () => void;
+  onResetProgress: () => void;
+  onOpenLevelSelect: () => void;
 }
 
 function PixelCreatorLogoCanvas({ logo }: { logo: HTMLCanvasElement | null }) {
@@ -67,11 +71,15 @@ export function GameOverlays({
   hud,
   lang,
   creatorLogo,
+  clearedLevelsCount,
+  hasSavedProgress,
   onChangeLang,
   onStart,
   onResume,
   onNextLevel,
-  onRestart,
+  onRetryLevel,
+  onResetProgress,
+  onOpenLevelSelect,
 }: GameOverlaysProps) {
   if (gameState === 'PLAYING') return null;
 
@@ -113,13 +121,32 @@ export function GameOverlays({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onStart}
-            className="pixel-btn mt-1 bg-[#eb9226] px-7 sm:px-8 py-3 sm:py-3.5 font-pixel text-sm sm:text-base uppercase text-[#1b1614] hover:bg-[#ffa93a] whitespace-nowrap shrink-0"
-          >
-            {t.startGame}
-          </button>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={onStart}
+              className="pixel-btn bg-[#eb9226] px-7 sm:px-8 py-3 sm:py-3.5 font-pixel text-sm sm:text-base uppercase text-[#1b1614] hover:bg-[#ffa93a] whitespace-nowrap shrink-0"
+            >
+              {t.startGame}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenLevelSelect}
+              className="pixel-btn bg-[#2d3548] px-5 sm:px-6 py-3 sm:py-3.5 font-pixel text-xs sm:text-sm uppercase text-[#ffd866] hover:bg-[#3a445c] whitespace-nowrap shrink-0"
+            >
+              {t.levelSelectBtn}
+              {clearedLevelsCount > 0 ? ` (${clearedLevelsCount})` : ''}
+            </button>
+            {hasSavedProgress ? (
+              <button
+                type="button"
+                onClick={onResetProgress}
+                className="pixel-btn bg-[#7f1d1d] px-4 py-3 sm:py-3.5 font-pixel text-xs uppercase text-[#fee2e2] hover:bg-[#991b1b] whitespace-nowrap shrink-0"
+              >
+                {t.resetProgressBtn}
+              </button>
+            ) : null}
+          </div>
 
           <p className="font-mono-tabular text-[11px] sm:text-xs font-medium text-[#e2e8f0] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)]">
             {t.controlsHint}
@@ -159,7 +186,19 @@ export function GameOverlays({
             <p className="mt-2 text-sm text-slate-300">
               {t.pausedDesc(hud.loopCount)}
             </p>
-            <div className="mt-4 flex items-center justify-between border-y border-[#465066] py-3">
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#465066] pt-3 font-mono-tabular text-xs">
+              <div>
+                <div className="text-slate-400">{t.scoreLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#a5f3fc]">{hud.score}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.highestLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
+                  {t.regionWord} {hud.highestLevel}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center justify-between border-y border-[#465066] py-3">
               <span className="font-pixel text-xs text-[#f5ebd3]">{t.langLabel}</span>
               <LanguageToggle lang={lang} onChange={onChangeLang} compact />
             </div>
@@ -173,10 +212,25 @@ export function GameOverlays({
               </button>
               <button
                 type="button"
-                onClick={onRestart}
+                onClick={onRetryLevel}
                 className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-[#f5ebd3] hover:bg-[#3a445c]"
               >
-                {t.restartFromStart}
+                {t.retryLevelBtn}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLevelSelect}
+                className="pixel-btn w-full bg-[#334155] py-2.5 font-pixel text-xs text-[#ffd866] hover:bg-[#475569]"
+              >
+                {t.levelSelectBtn}
+                {clearedLevelsCount > 0 ? ` (${clearedLevelsCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={onResetProgress}
+                className="pixel-btn w-full bg-[#7f1d1d] py-2 font-pixel text-xs text-[#fee2e2] hover:bg-[#991b1b]"
+              >
+                {t.resetProgressBtn}
               </button>
             </div>
           </>
@@ -190,7 +244,11 @@ export function GameOverlays({
             <p className="mt-2 text-sm text-slate-300">
               {t.regionClearedDesc}
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+              <div>
+                <div className="text-slate-400">{t.scoreLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#a5f3fc]">{hud.score}</div>
+              </div>
               <div>
                 <div className="text-slate-400">{t.relicsLabel}</div>
                 <div className="mt-0.5 text-sm font-bold text-[#5cd0ff]">
@@ -218,12 +276,28 @@ export function GameOverlays({
               >
                 {t.nextLevel}
               </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onRetryLevel}
+                  className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-[11px] text-[#f5ebd3] hover:bg-[#3a445c]"
+                >
+                  {t.retryLevelShort}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenLevelSelect}
+                  className="pixel-btn w-full bg-[#334155] py-2.5 font-pixel text-[11px] text-[#ffd866] hover:bg-[#475569]"
+                >
+                  {t.levelSelectBtn}
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={onRestart}
-                className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-slate-300 hover:bg-[#3a445c]"
+                onClick={onResetProgress}
+                className="pixel-btn w-full bg-[#7f1d1d] py-2 font-pixel text-xs text-[#fee2e2] hover:bg-[#991b1b]"
               >
-                {t.restartFromStart}
+                {t.resetProgressBtn}
               </button>
             </div>
           </>
@@ -235,12 +309,16 @@ export function GameOverlays({
             <p className="mt-2 text-sm text-slate-300">
               {t.gameOverDesc(hud.loopCount)}
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
               <div>
                 <div className="text-slate-400">{t.regionWord}</div>
                 <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
                   {hud.loopCount}
                 </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.scoreLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#a5f3fc]">{hud.score}</div>
               </div>
               <div>
                 <div className="text-slate-400">{t.relicsLabel}</div>
@@ -255,13 +333,30 @@ export function GameOverlays({
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onRestart}
-              className="pixel-btn mt-5 w-full bg-[#eb9226] py-2.5 font-pixel text-sm text-[#1b1614] hover:bg-[#ffa93a]"
-            >
-              {t.tryAgain}
-            </button>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onRetryLevel}
+                className="pixel-btn w-full bg-[#eb9226] py-2.5 font-pixel text-sm text-[#1b1614] hover:bg-[#ffa93a]"
+              >
+                {t.retryLevelBtn}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLevelSelect}
+                className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-[#ffd866] hover:bg-[#3a445c]"
+              >
+                {t.levelSelectBtn}
+                {clearedLevelsCount > 0 ? ` (${clearedLevelsCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={onResetProgress}
+                className="pixel-btn w-full bg-[#7f1d1d] py-2 font-pixel text-xs text-[#fee2e2] hover:bg-[#991b1b]"
+              >
+                {t.resetProgressBtn}
+              </button>
+            </div>
           </>
         )}
       </div>

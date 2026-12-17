@@ -24,6 +24,11 @@ export interface LevelBlueprint {
   spawnX: number;
   spawnY: number;
   worldWidth: number;
+  isBossLevel?: boolean;
+  arenaMinX?: number;
+  arenaMaxX?: number;
+  bossSpawnX?: number;
+  bossSpawnY?: number;
 }
 
 function createPrng(seed: number) {
@@ -74,9 +79,8 @@ type SegmentArchetype =
   | 'twin_tiers';
 
 /**
- * Generates a fully randomized, jump-validated level layout for the given loopNumber.
- * Every platform (x, y, w), staircase (kind: 'stairs'), archway, enemy, and prop is
- * procedurally placed per loop while guaranteeing reachability from spawn to finish.
+ * Generates a dedicated Stone Golem boss arena every 5th level (5, 10, 15, ...),
+ * and a randomized, jump-validated level layout with regular enemies on all other levels.
  */
 export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlueprint {
   const effectiveSeed =
@@ -84,6 +88,90 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       ? variationSeed
       : (Date.now() ^ (loopNumber * 2654435761)) >>> 0;
   const rng = createPrng((effectiveSeed ^ (loopNumber * 7919)) >>> 0);
+
+  if (loopNumber % 5 === 0) {
+    const arenaW = 1540;
+    const bossPlatforms: Platform[] = [
+      {
+        id: 'boss_arena_ground',
+        x: 0,
+        y: GROUND_Y,
+        w: arenaW,
+        h: 190,
+        kind: 'ground',
+      },
+      {
+        id: 'boss_plat_left',
+        x: 240,
+        y: 292,
+        w: 170,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      },
+      {
+        id: 'boss_plat_center',
+        x: 685,
+        y: 256,
+        w: 170,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      },
+      {
+        id: 'boss_plat_right',
+        x: 1130,
+        y: 292,
+        w: 170,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      },
+    ];
+
+    const bossCollectibles: Collectible[] = [
+      { id: 'bc1', x: 325, y: 252, kind: 'crystal', collected: false, bobOffset: 0.4 },
+      { id: 'bc2', x: 770, y: 216, kind: 'rune', collected: false, bobOffset: 1.2 },
+      { id: 'bc3', x: 1215, y: 252, kind: 'crystal', collected: false, bobOffset: 2.1 },
+    ];
+
+    const bossProps: WorldProp[] = [
+      { x: 105, y: GROUND_Y, kind: 'willow_tree', scale: 0.96 },
+      { x: 480, y: GROUND_Y, kind: 'ring_monolith', scale: 0.92 },
+      { x: 770, y: GROUND_Y, kind: 'stone_statue', scale: 1.05 },
+      { x: 1050, y: GROUND_Y, kind: 'tilted_tablet', scale: 0.9 },
+      { x: 1410, y: GROUND_Y, kind: 'willow_tree', scale: 0.98 },
+    ];
+
+    const bossFlowers: FlowerPatch[] = [];
+    const colors: Array<'white' | 'blue' | 'gold'> = ['white', 'blue', 'gold'];
+    for (let x = 70; x < arenaW - 70; x += 115) {
+      bossFlowers.push({
+        x: x + randInt(rng, 0, 45),
+        y: GROUND_Y,
+        color: pick(rng, colors),
+      });
+    }
+
+    return {
+      platforms: bossPlatforms,
+      collectibles: bossCollectibles,
+      hazards: [],
+      checkpoints: [],
+      props: bossProps,
+      flowers: bossFlowers,
+      goalX: -9999,
+      goalY: GROUND_Y,
+      spawnX: 180,
+      spawnY: GROUND_Y,
+      worldWidth: arenaW,
+      isBossLevel: true,
+      arenaMinX: 180,
+      arenaMaxX: arenaW - 140,
+      bossSpawnX: 1040,
+      bossSpawnY: GROUND_Y,
+    };
+  }
 
   const platforms: Platform[] = [];
   const mainPath: Platform[] = [];

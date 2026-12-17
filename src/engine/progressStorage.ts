@@ -1,0 +1,249 @@
+import { getSavedLanguage, saveLanguage, type Language } from '../i18n/translations';
+import type { ClearedLevelRecord, SavedGameProgress } from '../types/game';
+
+export const GAME_PROGRESS_STORAGE_KEY = 'reruntuhan_langit_progress';
+export const CLEARED_LEVELS_STORAGE_KEY = 'reruntuhan_langit_cleared_levels';
+
+function isValidRecord(item: unknown): item is ClearedLevelRecord {
+  if (!item || typeof item !== 'object') return false;
+  const r = item as Record<string, unknown>;
+  return (
+    typeof r.level === 'number' &&
+    Number.isInteger(r.level) &&
+    r.level >= 1 &&
+    typeof r.bestTimeSeconds === 'number' &&
+    Number.isFinite(r.bestTimeSeconds) &&
+    r.bestTimeSeconds >= 0 &&
+    typeof r.bestRelics === 'number' &&
+    Number.isFinite(r.bestRelics) &&
+    r.bestRelics >= 0 &&
+    typeof r.totalRelics === 'number' &&
+    Number.isFinite(r.totalRelics) &&
+    r.totalRelics >= 0 &&
+    typeof r.clearedAt === 'number' &&
+    Number.isFinite(r.clearedAt)
+  );
+}
+
+function normalizeRecords(rawList: unknown): ClearedLevelRecord[] {
+  if (!Array.isArray(rawList)) return [];
+  const byLevel = new Map<number, ClearedLevelRecord>();
+  for (const item of rawList) {
+    if (!isValidRecord(item)) continue;
+    const score =
+      typeof (item as unknown as { score?: unknown }).score === 'number' &&
+      Number.isFinite((item as unknown as { score: number }).score)
+        ? Math.max(0, Math.floor((item as unknown as { score: number }).score))
+        : 0;
+    const prev = byLevel.get(item.level);
+    if (!prev) {
+      byLevel.set(item.level, { ...item, score });
+    } else {
+      byLevel.set(item.level, {
+        level: item.level,
+        bestTimeSeconds: Math.min(prev.bestTimeSeconds, item.bestTimeSeconds),
+        bestRelics: Math.max(prev.bestRelics, item.bestRelics),
+        totalRelics: Math.max(prev.totalRelics, item.totalRelics),
+        score: Math.max(prev.score, score),
+        clearedAt: Math.max(prev.clearedAt, item.clearedAt),
+      });
+    }
+  }
+  return Array.from(byLevel.values()).sort((a, b) => a.level - b.level);
+}
+
+function readLegacyClearedLevels(): ClearedLevelRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CLEARED_LEVELS_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeRecords(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function createDefaultProgress(lang: Language): SavedGameProgress {
+  return {
+    currentLevel: 1,
+    highestLevel: 1,
+    score: 0,
+    lang,
+    clearedLevels: [],
+  };
+}
+
+function writeProgress(progress: SavedGameProgress): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GAME_PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    window.localStorage.setItem(
+      CLEARED_LEVELS_STORAGE_KEY,
+      JSON.stringify(progress.clearedLevels),
+    );
+    saveLanguage(progress.lang);
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+export interface LoadedProgressResult {
+  progress: SavedGameProgress;
+  hasSavedRun: boolean;
+}
+
+export function getSavedProgress(): LoadedProgressResult {
+  const fallbackLang = getSavedLanguage();
+  if (typeof window === 'undefined') {
+    return { progress: createDefaultProgress(fallbackLang), hasSavedRun: false };
+  }
+
+  try {
+    const raw = window.localStorage.getItem(GAME_PROGRESS_STORAGE_KEY);
+    if (!raw) {
+      const legacyCleared = readLegacyClearedLevels();
+      if (legacyCleared.length > 0) {
+        const maxCleared = legacyCleared[legacyCleared.length - 1].level;
+        const nextLevel = maxCleared + 1;
+        return {
+          progress: {
+            currentLevel: nextLevel,
+            highestLevel: nextLevel,
+            score: 0,
+            lang: fallbackLang,
+            clearedLevels: legacyCleared,
+          },
+          hasSavedRun: nextLevel > 1,
+        };
+      }
+      return { progress: createDefaultProgress(fallbackLang), hasSavedRun: false };
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return { progress: createDefaultProgress(fallbackLang), hasSavedRun: false };
+    }
+
+    const obj = parsed as Record<string, unknown>;
+    const currentLevel =
+      typeof obj.currentLevel === 'number' &&
+      Number.isInteger(obj.currentLevel) &&
+      obj.currentLevel >= 1
+        ? obj.currentLevel
+        : 1;
+    const rawHighest =
+      typeof obj.highestLevel === 'number' &&
+      Number.isInteger(obj.highestLevel) &&
+      obj.highestLevel >= 1
+        ? obj.highestLevel
+        : currentLevel;
+    const highestLevel = Math.max(currentLevel, rawHighest);
+    const score =
+      typeof obj.score === 'number' && Number.isFinite(obj.score) && obj.score >= 0
+        ? Math.floor(obj.score)
+        : 0;
+    const lang: Language = obj.lang === 'en' ? 'en' : obj.lang === 'id' ? 'id' : fallbackLang;
+    const clearedLevels = normalizeRecords(obj.clearedLevels);
+
+    const hasSavedRun = currentLevel > 1 || highestLevel > 1 || score > 0 || clearedLevels.length > 0;
+    return {
+      progress: {
+        currentLevel,
+        highestLevel,
+        score,
+        lang,
+        clearedLevels,
+      },
+      hasSavedRun,
+    };
+  } catch {
+    return { progress: createDefaultProgress(fallbackLang), hasSavedRun: false };
+  }
+}
+
+export function getClearedLevels(): ClearedLevelRecord[] {
+  return getSavedProgress().progress.clearedLevels;
+}
+
+export function saveClearedLevel(
+  record: ClearedLevelRecord,
+  lang: Language = getSavedLanguage(),
+): SavedGameProgress {
+  const { progress } = getSavedProgress();
+  const nextCleared = [...progress.clearedLevels];
+  const idx = nextCleared.findIndex((item) => item.level === record.level);
+
+  if (idx >= 0) {
+    const prev = nextCleared[idx];
+    nextCleared[idx] = {
+      level: record.level,
+      bestTimeSeconds: Math.min(prev.bestTimeSeconds, record.bestTimeSeconds),
+      bestRelics: Math.max(prev.bestRelics, record.bestRelics),
+      totalRelics: Math.max(prev.totalRelics, record.totalRelics),
+      score: Math.max(prev.score, record.score),
+      clearedAt: record.clearedAt,
+    };
+  } else {
+    nextCleared.push(record);
+  }
+
+  const nextLevel = record.level + 1;
+  const updated: SavedGameProgress = {
+    currentLevel: nextLevel,
+    highestLevel: Math.max(progress.highestLevel, nextLevel),
+    score: Math.max(0, Math.floor(record.score)),
+    lang,
+    clearedLevels: nextCleared.sort((a, b) => a.level - b.level),
+  };
+
+  writeProgress(updated);
+  return updated;
+}
+
+export function saveActiveLevelState(
+  currentLevel: number,
+  score: number,
+  lang: Language,
+): SavedGameProgress {
+  const safeLevel = Math.max(1, Math.floor(currentLevel));
+  const safeScore = Math.max(0, Math.floor(score));
+  const { progress } = getSavedProgress();
+  const updated: SavedGameProgress = {
+    currentLevel: safeLevel,
+    highestLevel: Math.max(progress.highestLevel, safeLevel),
+    score: safeScore,
+    lang,
+    clearedLevels: progress.clearedLevels,
+  };
+  writeProgress(updated);
+  return updated;
+}
+
+export function updateLanguageInStorage(lang: Language): void {
+  saveLanguage(lang);
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(GAME_PROGRESS_STORAGE_KEY);
+    if (!raw) return;
+    const { progress, hasSavedRun } = getSavedProgress();
+    if (hasSavedRun) {
+      writeProgress({ ...progress, lang });
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function resetSavedProgress(lang: Language): SavedGameProgress {
+  const fresh = createDefaultProgress(lang);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(GAME_PROGRESS_STORAGE_KEY);
+      window.localStorage.removeItem(CLEARED_LEVELS_STORAGE_KEY);
+      saveLanguage(lang);
+    } catch {
+      // Ignore storage failures
+    }
+  }
+  return fresh;
+}

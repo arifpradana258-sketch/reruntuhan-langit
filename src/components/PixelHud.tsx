@@ -1,4 +1,4 @@
-import { Eye, Gamepad2, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Gamepad2, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { GameState, HudSnapshot } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
@@ -8,13 +8,12 @@ interface PixelHudProps {
   gameState: GameState;
   lang: Language;
   muted: boolean;
-  debugOpen: boolean;
   showTouchControls: boolean;
   onChangeLang: (lang: Language) => void;
   onToggleMute: () => void;
-  onToggleDebug: () => void;
   onToggleTouch: () => void;
   onTogglePause: () => void;
+  onRetryLevel: () => void;
 }
 
 export function PixelHud({
@@ -22,13 +21,12 @@ export function PixelHud({
   gameState,
   lang,
   muted,
-  debugOpen,
   showTouchControls,
   onChangeLang,
   onToggleMute,
-  onToggleDebug,
   onToggleTouch,
   onTogglePause,
+  onRetryLevel,
 }: PixelHudProps) {
   const t = TRANSLATIONS[lang];
   const energyPct = Math.max(0, Math.min(100, (hud.energy / hud.maxEnergy) * 100));
@@ -85,9 +83,15 @@ export function PixelHud({
         </div>
 
         {/* Clean unboxed telemetry line */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pl-0.5 font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)] whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2 pl-0.5 font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)] whitespace-nowrap">
           <span className="text-[#ffd866]">
             {t.regionWord} {hud.loopCount}
+          </span>
+          <span aria-hidden="true" className="text-[#9cc0e3]">
+            ·
+          </span>
+          <span className="text-[#a5f3fc]">
+            {t.scoreLabel} {hud.score}
           </span>
           <span aria-hidden="true" className="text-[#9cc0e3]">
             ·
@@ -138,36 +142,72 @@ export function PixelHud({
             <span className="hidden sm:inline">{t.touchShort}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleDebug}
-            title={t.debugTitle}
-            aria-label={t.debugTitle}
-            className={`pixel-btn flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 sm:px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
-              debugOpen
-                ? 'bg-[#d98324] text-[#fff8e1]'
-                : 'bg-[#2d3548] text-[#cbd5e1] hover:bg-[#3a445c]'
-            }`}
-          >
-            <Eye className="h-4 w-4" />
-            <span className="hidden sm:inline">{t.debugShort}</span>
-          </button>
-
           {gameState === 'PLAYING' || gameState === 'PAUSED' ? (
-            <button
-              type="button"
-              onClick={onTogglePause}
-              title={t.pauseTitle}
-              aria-label={t.pauseTitle}
-              className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#f5ebd3] hover:bg-[#3a445c]"
-            >
-              <Pause className="h-4 w-4" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onRetryLevel}
+                title={t.retryLevelBtn}
+                aria-label={t.retryLevelBtn}
+                className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#ffd866] hover:bg-[#3a445c]"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onTogglePause}
+                title={t.pauseTitle}
+                aria-label={t.pauseTitle}
+                className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#f5ebd3] hover:bg-[#3a445c]"
+              >
+                <Pause className="h-4 w-4" />
+              </button>
+            </>
           ) : null}
         </div>
 
         <LanguageToggle lang={lang} onChange={onChangeLang} compact />
       </div>
+
+      {/* Centered Boss HP Bar for every 5th level */}
+      {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (
+        <div className="pointer-events-none fixed inset-x-0 top-[62px] sm:top-14 z-10 flex justify-center px-3">
+          <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/90 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="bg-[#c94324] px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1]">
+                  {t.bossPrefix}
+                </span>
+                <span className="font-pixel text-[9px] sm:text-[10px] tracking-wider text-[#ffd866]">
+                  {t.bossGolemName}
+                </span>
+              </div>
+              <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
+                {hud.boss.defeated
+                  ? t.bossDefeatedLabel
+                  : `${hud.boss.hp}/${hud.boss.maxHp}`}
+              </span>
+            </div>
+            <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
+              <div
+                className="relative h-full bg-[#dc2626] transition-[width] duration-150"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
+                }}
+              >
+                <div className="h-[2px] w-full bg-[#fca5a5]" />
+                <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#7f1d1d]" />
+              </div>
+              {/* Pixel bar notches */}
+              <div className="pointer-events-none absolute inset-0 flex justify-evenly">
+                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

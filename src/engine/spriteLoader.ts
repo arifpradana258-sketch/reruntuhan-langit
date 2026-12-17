@@ -1,8 +1,12 @@
 import type {
   AttackFrameDef,
+  FinalAttackConfig,
+  GolemJsonConfig,
   JongkokJalanConfig,
   LoadedAttackAssets,
   LoadedCrouchWalkAssets,
+  LoadedFinalAttackAssets,
+  LoadedGolemAssets,
   LoadedSpriteAssets,
   SeranganConfig,
   SpriteConfig,
@@ -19,6 +23,8 @@ const CONFIG_URL = resolveAssetUrl('assets/aistudio/animasi_5823daed.json');
 const SPRITESHEET_URL = resolveAssetUrl('assets/aistudio/spritesheet_rapi_c9b7103f.png');
 const SERANGAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/serangan_8835376c.json');
 const JONGKOK_JALAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/jongkok_jalan_84152492.json');
+const GOLEM_CONFIG_URL = resolveAssetUrl('assets/aistudio/golem_batu_1989bbc7.json');
+const FINAL_ATTACK_CONFIG_URL = resolveAssetUrl('assets/aistudio/final_attack_c0355db5.json');
 const CREATOR_LOGO_URL = resolveAssetUrl('assets/aistudio/logo_arif_55543f44.png');
 
 const SERANGAN_IMAGE_CANDIDATES = [
@@ -33,6 +39,18 @@ const JONGKOK_JALAN_IMAGE_CANDIDATES = [
   resolveAssetUrl('assets/aistudio/jongkok_jalan_52815db8.png'),
   resolveAssetUrl('assets/aistudio/jongkok_jalan.png'),
   resolveAssetUrl('jongkok_jalan.png'),
+];
+
+const GOLEM_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/golem_batu_746d87f2.png'),
+  resolveAssetUrl('assets/aistudio/golem_batu.png'),
+  resolveAssetUrl('golem_batu.png'),
+];
+
+const FINAL_ATTACK_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/final_attack_64abaeac.png'),
+  resolveAssetUrl('assets/aistudio/final_attack.png'),
+  resolveAssetUrl('final_attack.png'),
 ];
 
 const BOLA_API_IMAGE_CANDIDATES = [
@@ -530,8 +548,115 @@ async function loadCreatorLogoPixelArt(): Promise<HTMLCanvasElement | null> {
   }
 }
 
+function stripPureWhitePockets(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+  let changed = false;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (min >= 242 && max - min <= 10) {
+      data[i + 3] = 0;
+      changed = true;
+    }
+  }
+  if (changed) {
+    ctx.putImageData(imgData, 0, 0);
+  }
+}
+
+async function loadGolemAssets(): Promise<LoadedGolemAssets> {
+  const cfg = await fetch(GOLEM_CONFIG_URL).then((r) => {
+    if (!r.ok) throw new Error(`Gagal memuat konfigurasi golem_batu: ${r.status}`);
+    return r.json() as Promise<GolemJsonConfig>;
+  });
+
+  const img = await loadFirstAvailableImage(GOLEM_IMAGE_CANDIDATES);
+  if (!img) {
+    throw new Error('Gagal memuat sprite sheet golem_batu.png.');
+  }
+
+  const orderedFrames: HTMLCanvasElement[] = [];
+  const sorted = [...cfg.frames].sort((a, b) => a.index - b.index);
+  for (const f of sorted) {
+    const fw = f.width || cfg.meta.frameWidth;
+    const fh = f.height || cfg.meta.frameHeight;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      ctx.drawImage(img, f.x, f.y, fw, fh, 0, 0, fw, fh);
+      stripExteriorWhiteBackground(c);
+      stripPureWhitePockets(c);
+    }
+    orderedFrames[f.index] = c;
+  }
+
+  return {
+    config: cfg,
+    frames: orderedFrames,
+  };
+}
+
+async function loadFinalAttackAssets(): Promise<LoadedFinalAttackAssets> {
+  const cfg = await fetch(FINAL_ATTACK_CONFIG_URL).then((r) => {
+    if (!r.ok) throw new Error(`Gagal memuat konfigurasi final_attack: ${r.status}`);
+    return r.json() as Promise<FinalAttackConfig>;
+  });
+
+  const img = await loadFirstAvailableImage(FINAL_ATTACK_IMAGE_CANDIDATES);
+  if (!img) {
+    throw new Error('Gagal memuat sprite sheet final_attack.png.');
+  }
+
+  const orderedFrames: HTMLCanvasElement[] = [];
+  const sorted = [...cfg.frames].sort((a, b) => a.index - b.index);
+  for (const f of sorted) {
+    const fw = f.width || cfg.meta.frameWidth;
+    const fh = f.height || cfg.meta.frameHeight;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      ctx.drawImage(img, f.x, f.y, fw, fh, 0, 0, fw, fh);
+
+      // Only strip white background if the frame outer corners actually have opaque near-white pixels
+      const cornerPx = ctx.getImageData(0, 0, 1, 1).data;
+      if (cornerPx[3] > 16 && isNearWhite(cornerPx[0], cornerPx[1], cornerPx[2], cornerPx[3])) {
+        stripExteriorWhiteBackground(c);
+      }
+    }
+    orderedFrames[f.index] = c;
+  }
+
+  return {
+    config: cfg,
+    frames: orderedFrames,
+  };
+}
+
 export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
-  const [configRes, sheetImg, attackAssets, crouchWalkAssets, creatorLogoCanvas] = await Promise.all([
+  const [
+    configRes,
+    sheetImg,
+    attackAssets,
+    crouchWalkAssets,
+    golemAssets,
+    finalAttackAssets,
+    creatorLogoCanvas,
+  ] = await Promise.all([
     fetch(CONFIG_URL).then((r) => {
       if (!r.ok) throw new Error(`Gagal memuat konfigurasi animasi: ${r.status}`);
       return r.json() as Promise<SpriteConfig>;
@@ -539,6 +664,8 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     loadImage(SPRITESHEET_URL),
     loadAttackAssets(),
     loadCrouchWalkAssets(),
+    loadGolemAssets(),
+    loadFinalAttackAssets(),
     loadCreatorLogoPixelArt(),
   ]);
 
@@ -586,6 +713,8 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     cleanedBackground: cleanedBackground || crouchWalkAssets.cleanedBackground,
     attack: attackAssets,
     crouchWalk: crouchWalkAssets,
+    golem: golemAssets,
+    finalAttack: finalAttackAssets,
     creatorLogoCanvas,
   };
 }

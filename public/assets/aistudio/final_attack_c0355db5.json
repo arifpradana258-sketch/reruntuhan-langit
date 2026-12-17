@@ -1,0 +1,48 @@
+{
+  "meta": { "name": "final_attack", "image": "final_attack.png", "frameWidth": 512, "frameHeight": 256, "columns": 4, "rows": 3, "pivot": [ 128, 232 ], "facing": "right", "suggestedScale": 1.0 },
+  "animation": {
+    "loop": false,
+    "next": "idle",
+    "lockInput": true,
+    "phases": [
+      { "name": "charge_start", "frames": [ 0, 1, 2 ], "durationsMs": [ 220, 220, 260 ], "cameraZoom": 1.35 },
+      { "name": "charge_peak", "frames": [ 3, 4 ], "durationsMs": [ 320, 380 ], "cameraZoom": 1.6 },
+      { "name": "release", "frames": [ 5, 6, 7 ], "durationsMs": [ 100, 160, 700 ], "cameraZoom": 0.85 },
+      { "name": "recovery", "frames": [ 8, 9, 10 ], "durationsMs": [ 220, 260, 300 ], "cameraZoom": 1.0 }
+    ]
+  },
+  "events": [
+    { "frame": 0, "type": "cameraZoom", "zoom": 1.35, "easeMs": 500 },
+    { "frame": 3, "type": "cameraZoom", "zoom": 1.6, "easeMs": 400 },
+    { "frame": 5, "type": "cameraZoom", "zoom": 0.85, "easeMs": 150 },
+    { "frame": 5, "type": "cameraShake", "durationMs": 900 },
+    {
+      "frame": 6,
+      "type": "hitboxOn",
+      "box": { "x": 50, "y": -180, "width": 280, "height": 171 },
+      "extendToScreenEdge": true
+    },
+    { "frame": 8, "type": "hitboxOff" },
+    { "frame": 8, "type": "cameraZoom", "zoom": 1.0, "easeMs": 500 }
+  ],
+  "beamExtension": {
+    "frame": 7,
+    "sx": 444,
+    "width": 8,
+    "offset": { "x": 324, "y": -232 },
+    "height": 256
+  },
+  "frames": [
+    { "index": 0, "x": 0, "y": 0, "width": 512, "height": 256 },
+    { "index": 1, "x": 512, "y": 0, "width": 512, "height": 256 },
+    { "index": 2, "x": 1024, "y": 0, "width": 512, "height": 256 },
+    { "index": 3, "x": 1536, "y": 0, "width": 512, "height": 256 },
+    { "index": 4, "x": 0, "y": 256, "width": 512, "height": 256 },
+    { "index": 5, "x": 512, "y": 256, "width": 512, "height": 256 },
+    { "index": 6, "x": 1024, "y": 256, "width": 512, "height": 256 },
+    { "index": 7, "x": 1536, "y": 256, "width": 512, "height": 256 },
+    { "index": 8, "x": 0, "y": 512, "width": 512, "height": 256 },
+    { "index": 9, "x": 512, "y": 512, "width": 512, "height": 256 },
+    { "index": 10, "x": 1024, "y": 512, "width": 512, "height": 256 }
+  ]
+}

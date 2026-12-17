@@ -414,12 +414,14 @@ export function drawSkyAndParallax(
   viewH: number,
   time: number,
 ) {
-  // 1. Crisp stepped pixel-art sky gradient
+  // 1. Crisp stepped pixel-art sky gradient (padded horizontally/vertically for camera zoom-out)
   const skyBands = ['#58a4e6', '#69b4ee', '#7dc3f4', '#94d1f8', '#addffb', '#c5ebfd'];
   const bandH = Math.ceil(viewH / skyBands.length);
   skyBands.forEach((col, i) => {
     ctx.fillStyle = col;
-    ctx.fillRect(0, i * bandH, viewW, bandH + 1);
+    const yStart = i === 0 ? -240 : i * bandH;
+    const hFill = i === 0 ? bandH + 241 : i === skyBands.length - 1 ? bandH + 240 : bandH + 1;
+    ctx.fillRect(-320, yStart, viewW + 640, hFill);
   });
 
   const skyTopOffset = Math.round(worldOffsetY * 0.45);
@@ -438,7 +440,7 @@ export function drawSkyAndParallax(
     const wrappedX = ((rawX % cloudPeriod) + cloudPeriod) % cloudPeriod - 420;
     for (let k = -1; k <= 1; k++) {
       const drawX = Math.round(wrappedX + k * cloudPeriod);
-      if (drawX + 450 >= 0 && drawX <= viewW) {
+      if (drawX + 450 >= -240 && drawX <= viewW + 240) {
         ctx.drawImage(art.clouds[cp.idx], drawX, cp.y + skyTopOffset);
       }
     }
@@ -455,7 +457,7 @@ export function drawSkyAndParallax(
     const bob = Math.round(Math.sin(time * 1.2 + isl.x * 0.01) * 4);
     const drawX = Math.round(isl.x - camX * 0.18);
     const img = art.floatingIslands[isl.idx];
-    if (drawX + img.width >= -40 && drawX <= viewW + 40) {
+    if (drawX + img.width >= -280 && drawX <= viewW + 280) {
       ctx.drawImage(img, drawX, isl.y + bob + Math.round(worldOffsetY * 0.65));
     }
   }
@@ -464,24 +466,24 @@ export function drawSkyAndParallax(
   const farW = art.hillsFar.width;
   const farOffset = -(((camX * 0.32) % farW) + farW) % farW;
   const farY = worldOffsetY + 540 - 360;
-  for (let x = farOffset; x < viewW; x += farW) {
+  for (let x = farOffset - farW; x < viewW + farW; x += farW) {
     ctx.drawImage(art.hillsFar, Math.round(x), farY);
   }
-  if (farY + art.hillsFar.height < viewH) {
+  if (farY + art.hillsFar.height < viewH + 240) {
     ctx.fillStyle = '#337655';
-    ctx.fillRect(0, farY + art.hillsFar.height - 2, viewW, viewH - (farY + art.hillsFar.height) + 4);
+    ctx.fillRect(-320, farY + art.hillsFar.height - 2, viewW + 640, viewH - (farY + art.hillsFar.height) + 260);
   }
 
   // 5. Mid rolling hills + distant stone silhouettes (parallax 0.52)
   const midW = art.hillsMid.width;
   const midOffset = -(((camX * 0.52) % midW) + midW) % midW;
   const midY = worldOffsetY + 540 - 295;
-  for (let x = midOffset; x < viewW; x += midW) {
+  for (let x = midOffset - midW; x < viewW + midW; x += midW) {
     ctx.drawImage(art.hillsMid, Math.round(x), midY);
   }
-  if (midY + art.hillsMid.height < viewH) {
+  if (midY + art.hillsMid.height < viewH + 240) {
     ctx.fillStyle = '#2b6f43';
-    ctx.fillRect(0, midY + art.hillsMid.height - 2, viewW, viewH - (midY + art.hillsMid.height) + 4);
+    ctx.fillRect(-320, midY + art.hillsMid.height - 2, viewW + 640, viewH - (midY + art.hillsMid.height) + 260);
   }
 }
 
