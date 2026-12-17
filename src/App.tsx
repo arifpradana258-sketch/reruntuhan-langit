@@ -118,15 +118,46 @@ export default function App() {
     const unlockOnGesture = () => {
       gameAudio.unlock();
     };
+    const handleVisibilityChange = () => {
+      gameAudio.setBackgroundSuspended(document.hidden || document.visibilityState !== 'visible');
+    };
+    const handlePageHide = () => {
+      gameAudio.setBackgroundSuspended(true);
+    };
+    const handlePageShow = () => {
+      gameAudio.setBackgroundSuspended(document.hidden);
+    };
+    const handleWindowBlur = () => {
+      gameAudio.setBackgroundSuspended(true);
+    };
+    const handleWindowFocus = () => {
+      gameAudio.setBackgroundSuspended(document.hidden);
+    };
+
     window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
     window.addEventListener('touchend', unlockOnGesture, { passive: true });
     window.addEventListener('click', unlockOnGesture, { passive: true });
     window.addEventListener('keydown', unlockOnGesture);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+
+    if (document.hidden) {
+      gameAudio.setBackgroundSuspended(true);
+    }
+
     return () => {
       window.removeEventListener('pointerdown', unlockOnGesture);
       window.removeEventListener('touchend', unlockOnGesture);
       window.removeEventListener('click', unlockOnGesture);
       window.removeEventListener('keydown', unlockOnGesture);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
     };
   }, []);
 

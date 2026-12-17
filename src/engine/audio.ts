@@ -19,6 +19,7 @@ class RetroAudioEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private bgmMuted = false;
+  private backgroundSuspended = false;
 
   private requestedMode: BgmMode = 'silent';
   private activeTrackKey: BgmTrackKey | null = null;
@@ -26,6 +27,7 @@ class RetroAudioEngine {
   private needsPlaybackRetry = false;
 
   private ensureContext(allowWhenMuted = false): AudioContext | null {
+    if (this.backgroundSuspended) return null;
     if (!allowWhenMuted && this.muted) return null;
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx =
@@ -55,14 +57,17 @@ class RetroAudioEngine {
   }
 
   private getTargetBgmVolume(): number {
-    if (this.muted || this.bgmMuted || this.requestedMode === 'silent') return 0;
-    if (this.requestedMode === 'paused') return 0.14;
-    return 0.42;
+    if (this.backgroundSuspended || this.muted || this.bgmMuted || this.requestedMode === 'silent') {
+      return 0;
+    }
+    if (this.requestedMode === 'paused') return 0.06;
+    return 0.15;
   }
 
   private syncActiveElementState() {
     const vol = this.getTargetBgmVolume();
     const shouldPlay =
+      !this.backgroundSuspended &&
       !this.muted &&
       !this.bgmMuted &&
       this.activeTrackKey !== null &&
@@ -111,14 +116,38 @@ class RetroAudioEngine {
     }
   }
 
+  public setBackgroundSuspended(suspended: boolean) {
+    if (this.backgroundSuspended === suspended) return;
+    this.backgroundSuspended = suspended;
+
+    if (this.ctx) {
+      if (suspended && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      } else if (!suspended && !this.muted && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+    }
+
+    this.syncActiveElementState();
+  }
+
   public unlock() {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      this.backgroundSuspended = false;
+    }
     const ctx = this.ensureContext(true);
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && ctx.state === 'suspended' && !this.backgroundSuspended) {
       void ctx.resume().catch(() => {});
     }
 
-    // Pre-warm all BGM elements quietly on user gesture if needed, then play active track
-    if (this.activeTrackKey && !this.muted && !this.bgmMuted && this.requestedMode !== 'silent') {
+    // Resume active BGM track on user gesture if allowed
+    if (
+      this.activeTrackKey &&
+      !this.backgroundSuspended &&
+      !this.muted &&
+      !this.bgmMuted &&
+      this.requestedMode !== 'silent'
+    ) {
       const activeEl = this.getOrCreateBgmElement(this.activeTrackKey);
       if (activeEl && (activeEl.paused || this.needsPlaybackRetry)) {
         activeEl.volume = this.getTargetBgmVolume();
@@ -193,7 +222,7 @@ class RetroAudioEngine {
     osc.type = 'square';
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(510, now + 0.13);
-    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.setValueAtTime(0.17, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -210,7 +239,7 @@ class RetroAudioEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(140, now);
     osc.frequency.exponentialRampToValueAtTime(55, now + 0.08);
-    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.setValueAtTime(0.21, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -227,7 +256,7 @@ class RetroAudioEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(115 + Math.random() * 25, now);
     osc.frequency.exponentialRampToValueAtTime(65, now + 0.035);
-    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.setValueAtTime(0.095, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -244,7 +273,7 @@ class RetroAudioEngine {
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(420, now);
     osc.frequency.exponentialRampToValueAtTime(145, now + 0.17);
-    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.setValueAtTime(0.21, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -261,7 +290,7 @@ class RetroAudioEngine {
     osc.type = 'square';
     osc.frequency.setValueAtTime(160, now);
     osc.frequency.exponentialRampToValueAtTime(42, now + 0.19);
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -280,7 +309,7 @@ class RetroAudioEngine {
       osc.type = 'square';
       const t = now + idx * 0.055;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.setValueAtTime(0.17, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -299,7 +328,7 @@ class RetroAudioEngine {
       osc.type = 'triangle';
       const t = now + idx * 0.07;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.setValueAtTime(0.2, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -317,7 +346,7 @@ class RetroAudioEngine {
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(190, now);
     osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -336,7 +365,7 @@ class RetroAudioEngine {
       osc.type = 'square';
       const t = now + idx * 0.095;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.06, t);
+      gain.gain.setValueAtTime(0.18, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
       osc.connect(gain);
       gain.connect(ctx.destination);
