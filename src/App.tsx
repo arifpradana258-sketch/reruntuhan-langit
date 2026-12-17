@@ -119,9 +119,13 @@ export default function App() {
       gameAudio.unlock();
     };
     window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('touchend', unlockOnGesture, { passive: true });
+    window.addEventListener('click', unlockOnGesture, { passive: true });
     window.addEventListener('keydown', unlockOnGesture);
     return () => {
       window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('touchend', unlockOnGesture);
+      window.removeEventListener('click', unlockOnGesture);
       window.removeEventListener('keydown', unlockOnGesture);
     };
   }, []);
@@ -317,14 +321,17 @@ export default function App() {
   }, []);
 
   const handleStart = useCallback(() => {
+    gameAudio.unlock();
     engineRef.current?.restartCurrentLevel();
   }, []);
 
   const handleRetryLevel = useCallback(() => {
+    gameAudio.unlock();
     engineRef.current?.restartCurrentLevel();
   }, []);
 
   const handleResetProgress = useCallback(() => {
+    gameAudio.unlock();
     const fresh = resetSavedProgress(langRef.current);
     setClearedLevels(fresh.clearedLevels);
     setLevelMenuOpen(false);
@@ -335,21 +342,25 @@ export default function App() {
   }, []);
 
   const handleResume = useCallback(() => {
+    gameAudio.unlock();
     engineRef.current?.setState('PLAYING');
   }, []);
 
   const handleTouchAction = useCallback(
     (action: 'left' | 'right' | 'down' | 'jump' | 'attack', pressed: boolean) => {
+      gameAudio.unlock();
       engineRef.current?.setInputKey(action, pressed);
     },
     [],
   );
 
   const handleTriggerFinalAttack = useCallback(() => {
+    gameAudio.unlock();
     engineRef.current?.triggerFinalAttack();
   }, []);
 
   const handleNextLevel = useCallback(() => {
+    gameAudio.unlock();
     const engine = engineRef.current;
     if (!engine) return;
     saveActiveLevelState(hud.loopCount + 1, hud.score, langRef.current);
@@ -358,6 +369,7 @@ export default function App() {
 
   const handleSelectLevel = useCallback(
     (level: number) => {
+      gameAudio.unlock();
       setLevelMenuOpen(false);
       saveActiveLevelState(level, hud.score, langRef.current);
       engineRef.current?.startAtLevel(level);
