@@ -8,30 +8,37 @@ import type {
   SpriteConfig,
 } from '../types/game';
 
-const CONFIG_URL = '/assets/aistudio/animasi_5823daed.json';
-const SPRITESHEET_URL = '/assets/aistudio/spritesheet_rapi_c9b7103f.png';
-const SERANGAN_CONFIG_URL = '/assets/aistudio/serangan_8835376c.json';
-const JONGKOK_JALAN_CONFIG_URL = '/assets/aistudio/jongkok_jalan_84152492.json';
-const CREATOR_LOGO_URL = '/assets/aistudio/logo_arif_55543f44.png';
+function resolveAssetUrl(path: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const cleanPath = path.startsWith('/') ? path.slice(1) : path;
+  return `${normalizedBase}${cleanPath}`;
+}
+
+const CONFIG_URL = resolveAssetUrl('assets/aistudio/animasi_5823daed.json');
+const SPRITESHEET_URL = resolveAssetUrl('assets/aistudio/spritesheet_rapi_c9b7103f.png');
+const SERANGAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/serangan_8835376c.json');
+const JONGKOK_JALAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/jongkok_jalan_84152492.json');
+const CREATOR_LOGO_URL = resolveAssetUrl('assets/aistudio/logo_arif_55543f44.png');
 
 const SERANGAN_IMAGE_CANDIDATES = [
-  '/assets/aistudio/serangan_8da44b7e.png',
-  '/assets/aistudio/serangan.png',
-  '/assets/aistudio/serangan_2.png',
-  '/serangan.png',
-  '/serangan_2.png',
+  resolveAssetUrl('assets/aistudio/serangan_8da44b7e.png'),
+  resolveAssetUrl('assets/aistudio/serangan.png'),
+  resolveAssetUrl('assets/aistudio/serangan_2.png'),
+  resolveAssetUrl('serangan.png'),
+  resolveAssetUrl('serangan_2.png'),
 ];
 
 const JONGKOK_JALAN_IMAGE_CANDIDATES = [
-  '/assets/aistudio/jongkok_jalan_52815db8.png',
-  '/assets/aistudio/jongkok_jalan.png',
-  '/jongkok_jalan.png',
+  resolveAssetUrl('assets/aistudio/jongkok_jalan_52815db8.png'),
+  resolveAssetUrl('assets/aistudio/jongkok_jalan.png'),
+  resolveAssetUrl('jongkok_jalan.png'),
 ];
 
 const BOLA_API_IMAGE_CANDIDATES = [
-  '/assets/aistudio/bola_api.png',
-  '/assets/bola_api.png',
-  '/bola_api.png',
+  resolveAssetUrl('assets/aistudio/bola_api.png'),
+  resolveAssetUrl('assets/bola_api.png'),
+  resolveAssetUrl('bola_api.png'),
 ];
 
 function loadImage(src: string): Promise<HTMLImageElement> {
