@@ -1,0 +1,270 @@
+import { useEffect, useRef } from 'react';
+import { TRANSLATIONS, type Language } from '../i18n/translations';
+import type { GameState, HudSnapshot } from '../types/game';
+import { LanguageToggle } from './LanguageToggle';
+
+interface GameOverlaysProps {
+  gameState: GameState;
+  hud: HudSnapshot;
+  lang: Language;
+  creatorLogo: HTMLCanvasElement | null;
+  onChangeLang: (lang: Language) => void;
+  onStart: () => void;
+  onResume: () => void;
+  onNextLevel: () => void;
+  onRestart: () => void;
+}
+
+function PixelCreatorLogoCanvas({ logo }: { logo: HTMLCanvasElement | null }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !logo) return;
+    canvas.width = logo.width;
+    canvas.height = logo.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(logo, 0, 0);
+  }, [logo]);
+
+  if (!logo) {
+    // Minimal pixel fallback matching coral/yellow/pink A motif
+    return (
+      <svg
+        width="44"
+        height="42"
+        viewBox="0 0 11 10"
+        className="pixelated h-10 w-11 sm:h-12 sm:w-[52px] shrink-0"
+        aria-hidden="true"
+      >
+        <rect x="4" y="1" width="2" height="1" fill="#f4b8d9" />
+        <rect x="5" y="1" width="2" height="2" fill="#fcec5e" />
+        <rect x="2" y="3" width="2" height="3" fill="#f4b8d9" />
+        <rect x="3" y="3" width="5" height="4" fill="#fcec5e" />
+        <rect x="5" y="3" width="3" height="4" fill="#eb5c47" />
+        <rect x="2" y="6" width="8" height="2" fill="#fcec5e" />
+        <rect x="6" y="6" width="3" height="3" fill="#eb5c47" />
+      </svg>
+    );
+  }
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={logo.width}
+      height={logo.height}
+      aria-label="Logo Pixel Art Arif Pradana"
+      className="pixelated h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain"
+    />
+  );
+}
+
+export function GameOverlays({
+  gameState,
+  hud,
+  lang,
+  creatorLogo,
+  onChangeLang,
+  onStart,
+  onResume,
+  onNextLevel,
+  onRestart,
+}: GameOverlaysProps) {
+  if (gameState === 'PLAYING') return null;
+
+  const t = TRANSLATIONS[lang];
+  const mins = String(Math.floor(hud.elapsedSeconds / 60)).padStart(2, '0');
+  const secs = String(hud.elapsedSeconds % 60).padStart(2, '0');
+
+  if (gameState === 'TITLE_MENU') {
+    return (
+      <div className="fixed inset-0 z-30 flex flex-col items-center justify-between overflow-y-auto bg-gradient-to-b from-[#111827]/35 via-[#111827]/25 to-[#111827]/70 px-4 pt-16 pb-4 sm:px-6 sm:pt-20 sm:pb-6 text-center">
+        <div className="my-auto flex max-w-xl flex-col items-center gap-3.5 sm:gap-5 py-2">
+          {/* Bespoke Pixel Stone Ring Emblem */}
+          <svg
+            width="76"
+            height="76"
+            viewBox="0 0 19 19"
+            className="pixelated h-14 w-14 sm:h-[76px] sm:w-[76px] drop-shadow-[0_4px_0_rgba(15,20,30,0.85)]"
+            aria-hidden="true"
+          >
+            <rect x="6" y="1" width="7" height="2" fill="#b8bcd4" />
+            <rect x="4" y="3" width="3" height="2" fill="#9ea3bb" />
+            <rect x="12" y="3" width="3" height="2" fill="#75798f" />
+            <rect x="3" y="5" width="2" height="5" fill="#9ea3bb" />
+            <rect x="14" y="5" width="2" height="5" fill="#54576b" />
+            <rect x="4" y="10" width="3" height="2" fill="#75798f" />
+            <rect x="12" y="10" width="3" height="2" fill="#54576b" />
+            <rect x="6" y="12" width="7" height="6" fill="#75798f" />
+            <rect x="7" y="12" width="2" height="6" fill="#a1a5bd" />
+            <rect x="8" y="6" width="3" height="4" fill="#5cd0ff" />
+            <rect x="9" y="7" width="1" height="2" fill="#e6f9ff" />
+          </svg>
+
+          <div className="flex flex-col items-center gap-2">
+            <h1 className="font-pixel text-2xl sm:text-5xl uppercase leading-tight tracking-tight text-[#fff8e1] drop-shadow-[0_4px_0_#1e2536]">
+              {t.gameTitle}
+            </h1>
+            <p className="max-w-md text-xs sm:text-base font-medium text-[#f5ebd3] drop-shadow-[0_2px_0_rgba(12,16,26,0.9)]">
+              {t.gameSubtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onStart}
+            className="pixel-btn mt-1 bg-[#eb9226] px-7 sm:px-8 py-3 sm:py-3.5 font-pixel text-sm sm:text-base uppercase text-[#1b1614] hover:bg-[#ffa93a] whitespace-nowrap shrink-0"
+          >
+            {t.startGame}
+          </button>
+
+          <p className="font-mono-tabular text-[11px] sm:text-xs font-medium text-[#e2e8f0] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)]">
+            {t.controlsHint}
+          </p>
+
+          {/* Language Switcher on Title Screen */}
+          <div className="flex items-center gap-2 pt-0.5">
+            <span className="font-pixel text-[10px] uppercase tracking-wider text-[#f5ebd3] drop-shadow-[0_2px_0_#121620]">
+              {t.langLabel}:
+            </span>
+            <LanguageToggle lang={lang} onChange={onChangeLang} compact />
+          </div>
+        </div>
+
+        {/* Creator Pixel Art Logo & Attribution */}
+        <div className="mt-2 flex shrink-0 items-center justify-center gap-2.5 sm:gap-3 pt-1">
+          <PixelCreatorLogoCanvas logo={creatorLogo} />
+          <div className="flex flex-col items-start text-left leading-tight">
+            <span className="font-pixel text-[9px] sm:text-[10px] uppercase tracking-wider text-[#ffd866] drop-shadow-[0_2px_0_#121620]">
+              {t.createdBy}
+            </span>
+            <span className="mt-0.5 font-pixel text-xs sm:text-sm text-[#fff8e1] drop-shadow-[0_2px_0_#121620]">
+              Arif Pradana
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0f141f]/70 p-4">
+      <div className="pixel-panel w-full max-w-sm p-6 text-center">
+        {gameState === 'PAUSED' && (
+          <>
+            <h2 className="font-pixel text-xl text-[#ffd866]">{t.pausedTitle}</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {t.pausedDesc(hud.loopCount)}
+            </p>
+            <div className="mt-4 flex items-center justify-between border-y border-[#465066] py-3">
+              <span className="font-pixel text-xs text-[#f5ebd3]">{t.langLabel}</span>
+              <LanguageToggle lang={lang} onChange={onChangeLang} compact />
+            </div>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onResume}
+                className="pixel-btn w-full bg-[#3b8c50] py-2.5 font-pixel text-sm text-white hover:bg-[#49a360]"
+              >
+                {t.resumeGame}
+              </button>
+              <button
+                type="button"
+                onClick={onRestart}
+                className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-[#f5ebd3] hover:bg-[#3a445c]"
+              >
+                {t.restartFromStart}
+              </button>
+            </div>
+          </>
+        )}
+
+        {gameState === 'LEVEL_COMPLETE' && (
+          <>
+            <h2 className="font-pixel text-xl text-[#82e25c]">
+              {t.regionClearedTitle(hud.loopCount)}
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {t.regionClearedDesc}
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+              <div>
+                <div className="text-slate-400">{t.relicsLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#5cd0ff]">
+                  {hud.relics}/{hud.totalRelics}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.timeLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
+                  {mins}:{secs}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.enemiesLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#fb923c]">
+                  {hud.defeatedHazards}
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onNextLevel}
+                className="pixel-btn w-full bg-[#3b8c50] py-3 font-pixel text-sm text-[#fff8e1] hover:bg-[#4aa360]"
+              >
+                {t.nextLevel}
+              </button>
+              <button
+                type="button"
+                onClick={onRestart}
+                className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-slate-300 hover:bg-[#3a445c]"
+              >
+                {t.restartFromStart}
+              </button>
+            </div>
+          </>
+        )}
+
+        {gameState === 'GAME_OVER' && (
+          <>
+            <h2 className="font-pixel text-xl text-[#ff7357]">{t.gameOverTitle}</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {t.gameOverDesc(hud.loopCount)}
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+              <div>
+                <div className="text-slate-400">{t.regionWord}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
+                  {hud.loopCount}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.relicsLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#5cd0ff]">
+                  {hud.relics}/{hud.totalRelics}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.distanceLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#82e25c]">
+                  {hud.progressPct}%
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onRestart}
+              className="pixel-btn mt-5 w-full bg-[#eb9226] py-2.5 font-pixel text-sm text-[#1b1614] hover:bg-[#ffa93a]"
+            >
+              {t.tryAgain}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

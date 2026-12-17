@@ -1,0 +1,6 @@
+{
+  "name": "Reruntuhan Langit - 2D Pixel Platformer",
+  "description": "Game platformer 2D pixel art dengan animasi sprite sheet, efek parallax berlapis, kontrol sentuh, dan inspektor animasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
