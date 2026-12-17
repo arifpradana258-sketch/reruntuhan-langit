@@ -183,7 +183,7 @@ export function GameOverlays({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0f141f]/70 p-4">
-      <div className="pixel-panel w-full max-w-sm p-6 text-center">
+      <div className="pixel-panel w-full max-w-sm sm:max-w-md p-6 text-center">
         {gameState === 'PAUSED' && (
           <>
             <h2 className="font-pixel text-xl text-[#ffd866]">{t.pausedTitle}</h2>

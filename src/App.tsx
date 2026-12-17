@@ -89,14 +89,27 @@ export default function App() {
     }
   }, [levelMenuOpen]);
 
-  const [showTouchControls, setShowTouchControls] = useState(() => {
+  const touchOverrideRef = useRef(false);
+  const detectMobileTouchDevice = () => {
     if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(pointer: coarse)').matches ||
-      'ontouchstart' in window ||
-      window.innerWidth < 768
-    );
-  });
+    const isNarrowMobile = window.innerWidth < 768;
+    const hasCoarseNoHover =
+      window.matchMedia('(pointer: coarse)').matches &&
+      window.matchMedia('(hover: none)').matches;
+    return isNarrowMobile || hasCoarseNoHover;
+  };
+
+  const [showTouchControls, setShowTouchControls] = useState(detectMobileTouchDevice);
+
+  useEffect(() => {
+    const syncResponsiveTouchMode = () => {
+      if (!touchOverrideRef.current) {
+        setShowTouchControls(detectMobileTouchDevice());
+      }
+    };
+    window.addEventListener('resize', syncResponsiveTouchMode);
+    return () => window.removeEventListener('resize', syncResponsiveTouchMode);
+  }, []);
 
   const t = TRANSLATIONS[lang];
 
@@ -445,7 +458,10 @@ export default function App() {
           onChangeLang={handleChangeLang}
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
-          onToggleTouch={() => setShowTouchControls((v) => !v)}
+          onToggleTouch={() => {
+            touchOverrideRef.current = true;
+            setShowTouchControls((v) => !v);
+          }}
           onTogglePause={handleTogglePause}
           onRetryLevel={handleRetryLevel}
         />
@@ -480,17 +496,24 @@ export default function App() {
       ) : null}
 
       {ready && gameState === 'PLAYING' && !showTouchControls ? (
-        <div className="pointer-events-none fixed right-4 bottom-4 z-20">
-          <button
-            type="button"
-            aria-label={t.attackLabel}
-            onClick={() => handleTouchAction('attack', true)}
-            className="pixel-btn pointer-events-auto flex items-center gap-1.5 bg-[#c94324]/90 px-4 py-2.5 text-xs font-bold text-[#fff8e1] hover:bg-[#ea580c]"
-          >
-            <Flame className="h-4 w-4" />
-            <span className="font-pixel text-[10px]">{t.attackLabel} (J/Z)</span>
-          </button>
-        </div>
+        <>
+          <div className="pointer-events-none fixed left-4 bottom-4 z-20 hidden md:block">
+            <span className="font-mono-tabular text-xs font-medium text-[#fff8e1]/90 drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)]">
+              {t.controlsHint}
+            </span>
+          </div>
+          <div className="pointer-events-none fixed right-4 bottom-4 z-20">
+            <button
+              type="button"
+              aria-label={t.attackLabel}
+              onClick={() => handleTouchAction('attack', true)}
+              className="pixel-btn pointer-events-auto flex items-center gap-1.5 bg-[#c94324]/90 px-4 py-2.5 text-xs font-bold text-[#fff8e1] hover:bg-[#ea580c]"
+            >
+              <Flame className="h-4 w-4" />
+              <span className="font-pixel text-[10px]">{t.attackLabel} (J/Z)</span>
+            </button>
+          </div>
+        </>
       ) : null}
 
       {/* Game Shell Overlays (Title, Pause, Level Complete, Game Over) */}

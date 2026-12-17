@@ -1443,9 +1443,9 @@ export class GameEngine {
     boss.slamShakeFired = false;
     boss.projectileFired = false;
     if (nextAnim === 'idle') {
-      boss.idleDuration = 0.42 + Math.random() * 0.42;
+      boss.idleDuration = 0.25 + Math.random() * 0.25;
     } else if (nextAnim === 'walk') {
-      boss.walkDuration = 0.75 + Math.random() * 0.65;
+      boss.walkDuration = 1.25 + Math.random() * 0.85;
     }
   }
 
@@ -1561,6 +1561,9 @@ export class GameEngine {
       boss.frameElapsedMs -= frameDurMs;
       if (boss.framePos < animDef.frames.length - 1) {
         boss.framePos++;
+        if (boss.anim === 'walk' && (boss.framePos === 1 || boss.framePos === 3)) {
+          this.spawnDustBurst(boss.x, boss.y - 2, 5, '#b8b09c');
+        }
       } else if (animDef.loop) {
         boss.framePos = 0;
       } else {
@@ -1570,7 +1573,7 @@ export class GameEngine {
       }
     }
 
-    // Movement & Attack Selection AI while in idle/walk
+    // Active Chase & Attack Selection AI while in idle/walk
     if (boss.anim === 'idle' || boss.anim === 'walk') {
       if (this.px < boss.x - 8) {
         boss.facing = 'left';
@@ -1579,54 +1582,64 @@ export class GameEngine {
       }
 
       const distToPlayer = Math.abs(this.px - boss.x);
-      const arenaMin = this.level.arenaMinX ?? 180;
-      const arenaMax = this.level.arenaMaxX ?? this.level.worldWidth - 140;
+      const arenaMin = Math.min(85, this.level.arenaMinX ?? 85);
+      const arenaMax = Math.max(this.level.worldWidth - 85, this.level.arenaMaxX ?? this.level.worldWidth - 85);
 
       if (boss.anim === 'idle') {
         boss.vx = 0;
         if (boss.stateTimer >= boss.idleDuration) {
-          if (boss.attackCooldown <= 0) {
-            let chosenAttack: BossAnimName;
-            const roll = Math.random();
-            if (distToPlayer <= 175) {
-              chosenAttack = roll < 0.72 ? 'ground_slam' : 'laser_beam';
-            } else if (distToPlayer <= 440) {
-              chosenAttack = roll < 0.52 ? 'laser_beam' : 'boulder_toss';
-            } else if (roll < 0.35) {
-              // Walk closer if player is very far across the arena
-              this.setBossAnim(boss, 'walk');
-              return;
-            } else {
-              chosenAttack = roll < 0.68 ? 'boulder_toss' : 'laser_beam';
-            }
-
+          if (distToPlayer <= 165 && boss.attackCooldown <= 0) {
+            const chosenAttack: BossAnimName = Math.random() < 0.78 ? 'ground_slam' : 'laser_beam';
             this.setBossAnim(boss, chosenAttack);
-            boss.attackCooldown = Math.max(0.85, 1.55 - (bossTier - 1) * 0.12);
+            boss.attackCooldown = Math.max(0.8, 1.45 - (bossTier - 1) * 0.12);
             return;
           }
+
+          if (boss.attackCooldown <= 0 && distToPlayer > 260 && Math.random() < 0.38) {
+            const rangedAttack: BossAnimName = Math.random() < 0.55 ? 'boulder_toss' : 'laser_beam';
+            this.setBossAnim(boss, rangedAttack);
+            boss.attackCooldown = Math.max(0.85, 1.5 - (bossTier - 1) * 0.12);
+            return;
+          }
+
+          // Actively pursue player
           this.setBossAnim(boss, 'walk');
         }
       } else {
-        // Walk: close distance or keep healthy spacing
-        const walkSpeed = (78 + (bossTier - 1) * 10) * GOLEM_SCALE * 0.55;
+        // Walk: relentlessly chase player across the arena
+        const baseChaseSpeed = (118 + (bossTier - 1) * 14) * GOLEM_SCALE * 0.65;
         const moveSign: 1 | -1 = this.px >= boss.x ? 1 : -1;
-        if (distToPlayer > 195) {
-          boss.vx = moveSign * walkSpeed;
-        } else if (distToPlayer < 105 && boss.attackCooldown > 0.25) {
-          boss.vx = -moveSign * walkSpeed * 0.7;
+        if (distToPlayer > 280) {
+          boss.vx = moveSign * baseChaseSpeed * 1.15;
+        } else if (distToPlayer > 72) {
+          boss.vx = moveSign * baseChaseSpeed;
         } else {
-          boss.vx = moveSign * walkSpeed * 0.5;
+          boss.vx = 0;
         }
 
         boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + boss.vx * dt));
 
-        if (
-          boss.stateTimer >= boss.walkDuration ||
-          (boss.attackCooldown <= 0 && distToPlayer <= 165)
-        ) {
-          this.setBossAnim(boss, 'idle');
-          if (boss.attackCooldown <= 0) {
-            boss.idleDuration = 0.22;
+        // Immediately unleash Ground Slam once within reach and ready
+        if (distToPlayer <= 150 && boss.attackCooldown <= 0) {
+          this.setBossAnim(boss, Math.random() < 0.8 ? 'ground_slam' : 'laser_beam');
+          boss.attackCooldown = Math.max(0.8, 1.45 - (bossTier - 1) * 0.12);
+          return;
+        }
+
+        // Occasionally stop to fire ranged attack if player keeps running away far across arena
+        if (boss.stateTimer >= boss.walkDuration) {
+          if (boss.attackCooldown <= 0 && distToPlayer > 180) {
+            const rangedAttack: BossAnimName = Math.random() < 0.52 ? 'laser_beam' : 'boulder_toss';
+            this.setBossAnim(boss, rangedAttack);
+            boss.attackCooldown = Math.max(0.85, 1.5 - (bossTier - 1) * 0.12);
+            return;
+          }
+          // Keep chasing without unnecessary idle pauses when player is still far
+          if (distToPlayer > 165) {
+            boss.stateTimer = 0;
+            boss.walkDuration = 1.0 + Math.random() * 0.6;
+          } else {
+            this.setBossAnim(boss, 'idle');
           }
         }
       }
