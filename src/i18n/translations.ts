@@ -42,6 +42,9 @@ export interface TranslationStrings {
   highestLabel: string;
   muteTitle: string;
   unmuteTitle: string;
+  bgmLabel: string;
+  bgmOnTitle: string;
+  bgmOffTitle: string;
   touchControlsTitle: string;
   touchShort: string;
   debugTitle: string;
@@ -128,6 +131,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     highestLabel: 'Tertinggi',
     muteTitle: 'Bisukan Suara',
     unmuteTitle: 'Aktifkan Suara',
+    bgmLabel: 'Musik Latar (BGM)',
+    bgmOnTitle: 'BGM: Aktif (Klik untuk Nonaktifkan)',
+    bgmOffTitle: 'BGM: Nonaktif (Klik untuk Aktifkan)',
     touchControlsTitle: 'Tombol Sentuh di Layar',
     touchShort: 'Sentuh',
     debugTitle: 'Panel Uji Animasi & Pivot',
@@ -210,6 +216,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     highestLabel: 'Best',
     muteTitle: 'Mute Audio',
     unmuteTitle: 'Unmute Audio',
+    bgmLabel: 'Background Music',
+    bgmOnTitle: 'BGM: On (Click to Mute Music)',
+    bgmOffTitle: 'BGM: Off (Click to Play Music)',
     touchControlsTitle: 'On-Screen Touch Controls',
     touchShort: 'Touch',
     debugTitle: 'Sprite & Pivot Inspector',

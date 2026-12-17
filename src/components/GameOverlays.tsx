@@ -10,6 +10,8 @@ interface GameOverlaysProps {
   creatorLogo: HTMLCanvasElement | null;
   clearedLevelsCount: number;
   hasSavedProgress: boolean;
+  bgmMuted: boolean;
+  onToggleBgm: () => void;
   onChangeLang: (lang: Language) => void;
   onStart: () => void;
   onResume: () => void;
@@ -73,6 +75,8 @@ export function GameOverlays({
   creatorLogo,
   clearedLevelsCount,
   hasSavedProgress,
+  bgmMuted,
+  onToggleBgm,
   onChangeLang,
   onStart,
   onResume,
@@ -198,9 +202,23 @@ export function GameOverlays({
                 </div>
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between border-y border-[#465066] py-3">
+            <div className="mt-3 flex items-center justify-between border-y border-[#465066] py-2.5">
               <span className="font-pixel text-xs text-[#f5ebd3]">{t.langLabel}</span>
               <LanguageToggle lang={lang} onChange={onChangeLang} compact />
+            </div>
+            <div className="flex items-center justify-between border-b border-[#465066] py-2.5">
+              <span className="font-pixel text-[11px] text-[#f5ebd3]">{t.bgmLabel}</span>
+              <button
+                type="button"
+                onClick={onToggleBgm}
+                className={`pixel-btn px-3 py-1 font-pixel text-[10px] ${
+                  bgmMuted
+                    ? 'bg-[#2d3548] text-slate-300 hover:bg-[#3a445c]'
+                    : 'bg-[#3b8c50] text-white hover:bg-[#49a360]'
+                }`}
+              >
+                {bgmMuted ? 'OFF' : 'ON'}
+              </button>
             </div>
             <div className="mt-5 flex flex-col gap-2.5">
               <button

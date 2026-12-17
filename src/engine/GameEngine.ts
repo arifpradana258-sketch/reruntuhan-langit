@@ -243,6 +243,7 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    gameAudio.setBgmMode('silent');
   }
 
   public resizeToContainer() {
@@ -281,6 +282,7 @@ export class GameEngine {
       return;
     }
     this.gameState = next;
+    this.syncBgmMode();
     this.callbacks.onStateChange(next);
   }
 
@@ -326,6 +328,7 @@ export class GameEngine {
   public triggerFinishOverlay() {
     if (this.gameState === 'LEVEL_COMPLETE') return;
     this.gameState = 'LEVEL_COMPLETE';
+    this.syncBgmMode();
     this.score += 250 * this.loopCount;
     this.highestLevel = Math.max(this.highestLevel, this.loopCount + 1);
     gameAudio.playVictory();
@@ -513,6 +516,26 @@ export class GameEngine {
     }
   }
 
+  private syncBgmMode() {
+    if (this.gameState === 'TITLE_MENU') {
+      gameAudio.setBgmMode('title');
+      return;
+    }
+    if (this.gameState === 'PAUSED') {
+      gameAudio.setBgmMode('paused');
+      return;
+    }
+    if (this.gameState !== 'PLAYING') {
+      gameAudio.setBgmMode('silent');
+      return;
+    }
+    if (this.level.isBossLevel && this.boss && this.boss.anim !== 'defeat') {
+      gameAudio.setBgmMode('boss');
+    } else {
+      gameAudio.setBgmMode('explore');
+    }
+  }
+
   private resetWorldState(targetState: GameState) {
     this.level = generateLevel(this.loopCount, this.levelSeed);
     this.px = this.level.spawnX;
@@ -592,6 +615,7 @@ export class GameEngine {
     this.clearInputs();
 
     this.gameState = targetState;
+    this.syncBgmMode();
     this.callbacks.onStateChange(targetState);
     this.emitHudSnapshot();
     this.emitDebugSnapshot();
@@ -979,6 +1003,7 @@ export class GameEngine {
             this.energy = Math.min(this.maxEnergy, this.energy + 25);
             this.triggerShake(0.36, 8);
             this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 24, '#ffd95e');
+            gameAudio.setBgmMode('silent');
           } else if (
             (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
             this.boss.staggerCooldown <= 0
@@ -1131,6 +1156,7 @@ export class GameEngine {
           this.score += 1000;
           this.energy = Math.min(this.maxEnergy, this.energy + 35);
           this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 30, '#ffd95e');
+          gameAudio.setBgmMode('silent');
         } else if (this.boss.anim === 'idle' || this.boss.anim === 'walk') {
           this.setBossAnim(this.boss, 'hurt');
           this.boss.staggerCooldown = 1.6;
@@ -1691,6 +1717,7 @@ export class GameEngine {
 
     if (this.energy <= 0) {
       this.gameState = 'GAME_OVER';
+      this.syncBgmMode();
       this.emitHudSnapshot();
       this.callbacks.onStateChange('GAME_OVER');
       return;

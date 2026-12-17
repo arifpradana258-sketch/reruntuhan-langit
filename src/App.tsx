@@ -61,6 +61,14 @@ export default function App() {
     score: initialLoaded.progress.score,
   }));
   const [muted, setMuted] = useState(false);
+  const [bgmMuted, setBgmMuted] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('reruntuhan_langit_bgm_muted') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [lang, setLang] = useState<Language>(() => initialLoaded.progress.lang);
   const langRef = useRef(lang);
   const [creatorLogo, setCreatorLogo] = useState<HTMLCanvasElement | null>(null);
@@ -101,6 +109,22 @@ export default function App() {
     document.documentElement.lang = lang;
     document.title = TRANSLATIONS[lang].pageTitle;
   }, [lang]);
+
+  useEffect(() => {
+    gameAudio.setBgmMuted(bgmMuted);
+  }, [bgmMuted]);
+
+  useEffect(() => {
+    const unlockOnGesture = () => {
+      gameAudio.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockOnGesture);
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -263,9 +287,24 @@ export default function App() {
   }, []);
 
   const handleToggleMute = useCallback(() => {
+    gameAudio.unlock();
     setMuted((prev) => {
       const next = !prev;
       gameAudio.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleBgm = useCallback(() => {
+    gameAudio.unlock();
+    setBgmMuted((prev) => {
+      const next = !prev;
+      gameAudio.setBgmMuted(next);
+      try {
+        window.localStorage.setItem('reruntuhan_langit_bgm_muted', next ? '1' : '0');
+      } catch {
+        // Ignore storage restrictions
+      }
       return next;
     });
   }, []);
@@ -358,9 +397,11 @@ export default function App() {
           gameState={gameState}
           lang={lang}
           muted={muted}
+          bgmMuted={bgmMuted}
           showTouchControls={showTouchControls}
           onChangeLang={handleChangeLang}
           onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
           onToggleTouch={() => setShowTouchControls((v) => !v)}
           onTogglePause={handleTogglePause}
           onRetryLevel={handleRetryLevel}
@@ -418,6 +459,8 @@ export default function App() {
           creatorLogo={creatorLogo}
           clearedLevelsCount={clearedLevels.length}
           hasSavedProgress={clearedLevels.length > 0 || hud.highestLevel > 1 || hud.score > 0}
+          bgmMuted={bgmMuted}
+          onToggleBgm={handleToggleBgm}
           onChangeLang={handleChangeLang}
           onStart={handleStart}
           onResume={handleResume}

@@ -1,4 +1,4 @@
-import { Gamepad2, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Gamepad2, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { GameState, HudSnapshot } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
@@ -8,9 +8,11 @@ interface PixelHudProps {
   gameState: GameState;
   lang: Language;
   muted: boolean;
+  bgmMuted: boolean;
   showTouchControls: boolean;
   onChangeLang: (lang: Language) => void;
   onToggleMute: () => void;
+  onToggleBgm: () => void;
   onToggleTouch: () => void;
   onTogglePause: () => void;
   onRetryLevel: () => void;
@@ -21,9 +23,11 @@ export function PixelHud({
   gameState,
   lang,
   muted,
+  bgmMuted,
   showTouchControls,
   onChangeLang,
   onToggleMute,
+  onToggleBgm,
   onToggleTouch,
   onTogglePause,
   onRetryLevel,
@@ -125,6 +129,26 @@ export function PixelHud({
             className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#f5ebd3] hover:bg-[#3a445c]"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            title={bgmMuted ? t.bgmOffTitle : t.bgmOnTitle}
+            aria-label={bgmMuted ? t.bgmOffTitle : t.bgmOnTitle}
+            className={`pixel-btn relative hidden sm:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center ${
+              bgmMuted || muted
+                ? 'bg-[#2d3548] text-slate-400 hover:bg-[#3a445c]'
+                : 'bg-[#364463] text-[#ffd866] hover:bg-[#425378]'
+            }`}
+          >
+            <Music className="h-4 w-4" />
+            {bgmMuted ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute h-[2px] w-5 rotate-45 bg-[#ff7357]"
+              />
+            ) : null}
           </button>
 
           <button
