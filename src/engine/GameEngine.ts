@@ -2,13 +2,17 @@ import { gameAudio } from './audio';
 import { generateLevel, GROUND_Y, type LevelBlueprint } from './levelData';
 import {
   createWorldArtBank,
+  drawArchmageProjectile,
   drawCollectible,
+  drawCrystalArchmageBoss,
   drawEnemyProjectile,
   drawFlowers,
   drawForegroundFraming,
   drawHazard,
+  drawManaOrb,
   drawPlatform,
   drawSkyAndParallax,
+  drawSkyWarning,
   drawWorldProp,
   type WorldArtBank,
 } from './pixelWorldArt';
@@ -16,6 +20,7 @@ import type {
   AnimationName,
   BiomeId,
   BossAnimName,
+  BossKind,
   BossProjectileEntity,
   ClearedLevelRecord,
   DebugOptions,
@@ -30,7 +35,11 @@ import type {
   IceEffectEntity,
   InputState,
   LoadedSpriteAssets,
+  MagicLevels,
+  MagicUpgradeKind,
+  ManaOrbEntity,
   Particle,
+  SkyWarningEntity,
 } from '../types/game';
 
 const LOGICAL_HEIGHT = 540;
@@ -53,6 +62,7 @@ export const GOLEM_SCALE = 2.1;
 const ICE_ATTACK_COOLDOWN_SEC = 5.0;
 
 interface BossState {
+  kind: BossKind;
   x: number;
   y: number;
   vx: number;
@@ -68,6 +78,11 @@ interface BossState {
   attackCooldown: number;
   staggerCooldown: number;
   hurtFlashTimer: number;
+  chilledTimer: number;
+  teleportFlash: number;
+  castKind: 'arcane_orb' | 'sky_rain' | 'frost_nova' | null;
+  archTargetX: number;
+  archTargetY: number;
   slamHitApplied: boolean;
   slamShakeFired: boolean;
   projectileFired: boolean;
@@ -80,6 +95,7 @@ export interface EngineCallbacks {
   onDebugUpdate: (debug: DebugSnapshot) => void;
   onStateChange: (state: GameState) => void;
   onLevelCleared?: (record: ClearedLevelRecord) => void;
+  onMagicUpgrade?: (magicLevels: MagicLevels) => void;
 }
 
 export interface EngineInitOptions {
@@ -87,6 +103,7 @@ export interface EngineInitOptions {
   initialHighestLevel?: number;
   initialScore?: number;
   initialState?: GameState;
+  initialMagicLevels?: MagicLevels;
 }
 
 export class GameEngine {
@@ -131,7 +148,10 @@ export class GameEngine {
   private airJumpsRemaining = 1;
   private invulnTimer = 0;
   private energy = 100;
-  private readonly maxEnergy = 100;
+  private maxEnergy = 100;
+  private magicLevels: MagicLevels = { fire: 1, ice: 1, mana: 1 };
+  private pendingMagicUpgrade = false;
+  private lastUpgradedMagic: MagicUpgradeKind | null = null;
   private spawnX = 280;
   private spawnY = 448;
   private checkpointIndex = 0;
@@ -171,9 +191,16 @@ export class GameEngine {
   private iceBossHitCooldown = 0;
   private iceAttackDurationsMs: number[] = [];
 
-  // Stone Golem Boss (every 5th level)
+  // Protective Shield state
+  private shieldTimer = 0;
+  private shieldCooldown = 0;
+  private shieldFlashTimer = 0;
+
+  // Boss (Stone Golem / Crystal Archmage every 5th level) & Drops
   private boss: BossState | null = null;
   private bossProjectiles: BossProjectileEntity[] = [];
+  private skyWarnings: SkyWarningEntity[] = [];
+  private manaOrbs: ManaOrbEntity[] = [];
   private enemyProjectiles: EnemyProjectileEntity[] = [];
 
   // Camera & Cinematic Zoom
@@ -228,6 +255,14 @@ export class GameEngine {
     const startScore = Math.max(0, Math.floor(initOptions?.initialScore ?? 0));
     const startState: GameState = initOptions?.initialState ?? 'TITLE_MENU';
 
+    const initM = initOptions?.initialMagicLevels;
+    this.magicLevels = {
+      fire: Math.max(1, Math.floor(initM?.fire ?? 1)),
+      ice: Math.max(1, Math.floor(initM?.ice ?? 1)),
+      mana: Math.max(1, Math.floor(initM?.mana ?? 1)),
+    };
+    this.maxEnergy = this.getMaxEnergy();
+
     this.loopCount = startLevel;
     this.highestLevel = startHighest;
     this.score = startScore;
@@ -241,6 +276,48 @@ export class GameEngine {
 
     this.resizeToContainer();
     this.resetWorldState(startState);
+  }
+
+  private getMaxEnergy(): number {
+    return 100 + (this.magicLevels.mana - 1) * 20;
+  }
+
+  private getFireballDamage(): number {
+    return 15 + (this.magicLevels.fire - 1) * 5;
+  }
+
+  private getFireballSpeedMult(): number {
+    return 1 + Math.min(0.45, (this.magicLevels.fire - 1) * 0.08);
+  }
+
+  private getIceBonusDamage(): number {
+    return (this.magicLevels.ice - 1) * 4;
+  }
+
+  private getIceCooldownSec(): number {
+    return Math.max(2.4, ICE_ATTACK_COOLDOWN_SEC - (this.magicLevels.ice - 1) * 0.45);
+  }
+
+  private getManaGainMultiplier(): number {
+    return 1 + (this.magicLevels.mana - 1) * 0.2;
+  }
+
+  public upgradeMagic(kind: MagicUpgradeKind): boolean {
+    if (!this.pendingMagicUpgrade) return false;
+    this.magicLevels = {
+      ...this.magicLevels,
+      [kind]: this.magicLevels[kind] + 1,
+    };
+    this.maxEnergy = this.getMaxEnergy();
+    if (kind === 'mana') {
+      this.energy = this.maxEnergy;
+    }
+    this.pendingMagicUpgrade = false;
+    this.lastUpgradedMagic = kind;
+    gameAudio.playUpgrade();
+    this.callbacks.onMagicUpgrade?.({ ...this.magicLevels });
+    this.emitHudSnapshot();
+    return true;
   }
 
   private nextRandomLevelSeed(): number {
@@ -363,11 +440,18 @@ export class GameEngine {
     this.highestLevel = 1;
     this.score = 0;
     this.levelStartScore = 0;
+    this.magicLevels = { fire: 1, ice: 1, mana: 1 };
+    this.maxEnergy = this.getMaxEnergy();
+    this.pendingMagicUpgrade = false;
+    this.lastUpgradedMagic = null;
+    this.callbacks.onMagicUpgrade?.({ ...this.magicLevels });
     this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState(targetState);
   }
 
   public nextLevel() {
+    this.pendingMagicUpgrade = false;
+    this.lastUpgradedMagic = null;
     this.loopCount += 1;
     this.highestLevel = Math.max(this.highestLevel, this.loopCount);
     this.levelStartScore = this.score;
@@ -376,6 +460,8 @@ export class GameEngine {
   }
 
   public startAtLevel(targetLevel: number) {
+    this.pendingMagicUpgrade = false;
+    this.lastUpgradedMagic = null;
     this.loopCount = Math.max(1, Math.floor(targetLevel));
     this.highestLevel = Math.max(this.highestLevel, this.loopCount);
     this.levelStartScore = this.score;
@@ -389,6 +475,13 @@ export class GameEngine {
     this.syncBgmMode();
     this.score += 250 * this.loopCount;
     this.highestLevel = Math.max(this.highestLevel, this.loopCount + 1);
+    if (this.level.isBonusLevel) {
+      this.pendingMagicUpgrade = true;
+      this.lastUpgradedMagic = null;
+    } else {
+      this.pendingMagicUpgrade = false;
+      this.lastUpgradedMagic = null;
+    }
     gameAudio.playVictory();
     this.emitHudSnapshot();
     this.emitDebugSnapshot();
@@ -482,6 +575,30 @@ export class GameEngine {
     return this.iceAttackCooldown <= 0;
   }
 
+  private getShieldDurationSec(): number {
+    return Math.min(4.25, 3.0 + (this.magicLevels.mana - 1) * 0.25);
+  }
+
+  private getShieldCooldownSec(): number {
+    return Math.max(4.5, 7.5 - (this.magicLevels.mana - 1) * 0.5);
+  }
+
+  public canTriggerShield(): boolean {
+    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode) return false;
+    return this.shieldTimer <= 0 && this.shieldCooldown <= 0;
+  }
+
+  public triggerShield(): boolean {
+    if (!this.canTriggerShield()) return false;
+    this.shieldTimer = this.getShieldDurationSec();
+    this.shieldCooldown = this.getShieldCooldownSec();
+    this.shieldFlashTimer = 0.2;
+    gameAudio.playShieldActivate();
+    this.spawnDustBurst(this.px, this.py - 56, 16, '#5eead4');
+    this.emitHudSnapshot();
+    return true;
+  }
+
   public triggerIceAttack(): boolean {
     if (!this.canTriggerIceAttack()) return false;
 
@@ -496,7 +613,7 @@ export class GameEngine {
     this.iceAttackActive = true;
     this.iceAttackFrame = 0;
     this.iceAttackElapsedMs = 0;
-    this.iceAttackCooldown = ICE_ATTACK_COOLDOWN_SEC;
+    this.iceAttackCooldown = this.getIceCooldownSec();
     this.iceBossHitCooldown = 0;
 
     this.invulnTimer = Math.max(this.invulnTimer, 2.05);
@@ -720,7 +837,10 @@ export class GameEngine {
     this.coyoteTimer = 0.1;
     this.airJumpsRemaining = 1;
     this.invulnTimer = 0;
+    this.maxEnergy = this.getMaxEnergy();
     this.energy = this.maxEnergy;
+    this.pendingMagicUpgrade = false;
+    this.lastUpgradedMagic = null;
     this.spawnX = this.level.spawnX;
     this.spawnY = this.level.spawnY;
     this.checkpointIndex = 0;
@@ -733,6 +853,8 @@ export class GameEngine {
     this.fireballs = [];
     this.explosions = [];
     this.bossProjectiles = [];
+    this.skyWarnings = [];
+    this.manaOrbs = [];
     this.enemyProjectiles = [];
     this.defeatedHazards = 0;
     this.attacking = false;
@@ -752,6 +874,9 @@ export class GameEngine {
     this.iceAttackCooldown = 0;
     this.iceEffects = [];
     this.iceBossHitCooldown = 0;
+    this.shieldTimer = 0;
+    this.shieldCooldown = 0;
+    this.shieldFlashTimer = 0;
     this.currentAnim = 'idle';
     this.animTimer = 0;
     this.frameIndex = 0;
@@ -763,11 +888,19 @@ export class GameEngine {
     this.camZoomDuration = 0;
 
     if (this.level.isBossLevel) {
+      const bossKind: BossKind = this.level.bossKind ?? 'stone_golem';
       const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
-      const maxHp = 120 + (bossTier - 1) * 45;
+      const maxHp =
+        bossKind === 'crystal_archmage'
+          ? 135 + (bossTier - 1) * 45
+          : 120 + (bossTier - 1) * 45;
+      const baseGroundY = this.level.bossSpawnY ?? GROUND_Y;
+      const spawnY = bossKind === 'crystal_archmage' ? baseGroundY - 96 : baseGroundY;
+      const spawnX = this.level.bossSpawnX ?? 1040;
       this.boss = {
-        x: this.level.bossSpawnX ?? 1040,
-        y: this.level.bossSpawnY ?? GROUND_Y,
+        kind: bossKind,
+        x: spawnX,
+        y: spawnY,
         vx: 0,
         facing: 'left',
         hp: maxHp,
@@ -781,6 +914,11 @@ export class GameEngine {
         attackCooldown: 1.0,
         staggerCooldown: 0,
         hurtFlashTimer: 0,
+        chilledTimer: 0,
+        teleportFlash: 0,
+        castKind: null,
+        archTargetX: spawnX,
+        archTargetY: spawnY,
         slamHitApplied: false,
         slamShakeFired: false,
         projectileFired: false,
@@ -838,6 +976,15 @@ export class GameEngine {
     if (this.iceAttackCooldown > 0) {
       this.iceAttackCooldown = Math.max(0, this.iceAttackCooldown - dt);
     }
+    if (this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    }
+    if (this.shieldCooldown > 0) {
+      this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
+    }
+    if (this.shieldFlashTimer > 0) {
+      this.shieldFlashTimer = Math.max(0, this.shieldFlashTimer - dt);
+    }
 
     if (!this.debugOpts.manualMode) {
       const lockedBySpecial = this.isActionInputLocked();
@@ -850,9 +997,11 @@ export class GameEngine {
       }
       this.updatePhysics(dt);
       this.updateWorldInteractions(dt);
+      this.updateManaOrbs(dt);
       this.updateIceEffects(dt);
       this.updateFinalAttackCombat(dt);
       this.updateBoss(dt);
+      this.updateSkyWarnings(dt);
       this.updateBossProjectiles(dt);
       this.updateEnemyProjectiles(dt);
     } else {
@@ -1109,10 +1258,12 @@ export class GameEngine {
     const bolaDef = cfg.bolaApi;
     const ledakanDef = cfg.ledakan;
     const dtMs = dt * 1000;
+    const fireSpeed = bolaDef.kecepatan * this.getFireballSpeedMult();
+    const baseFireDmg = this.getFireballDamage();
 
     for (let i = this.fireballs.length - 1; i >= 0; i--) {
       const fb = this.fireballs[i];
-      fb.x += fb.dir * bolaDef.kecepatan * dt;
+      fb.x += fb.dir * fireSpeed * dt;
 
       // Advance bolaApi frame according to durasiMs (loop: false, tahanFrameTerakhir: true)
       if (fb.frameIndex < bolaDef.frames.length - 1 || !bolaDef.tahanFrameTerakhir) {
@@ -1137,19 +1288,36 @@ export class GameEngine {
         const dy = fb.y - hoverY;
         const hitR = h.radius + 34;
         if (dx * dx + dy * dy <= hitR * hitR) {
-          h.hp = Math.max(0, h.hp - 15);
+          const isChilled = (h.chilledTimer ?? 0) > 0;
+          const shatterBonus = isChilled ? 12 + (this.magicLevels.ice - 1) * 3 : 0;
+          if (isChilled) {
+            h.chilledTimer = 0;
+          }
+          h.hp = Math.max(0, h.hp - (baseFireDmg + shatterBonus));
           this.spawnExplosion(fb.x, fb.y, fb.dir);
           this.fireballs.splice(i, 1);
 
+          if (isChilled) {
+            this.score += 60;
+            gameAudio.playComboShatter();
+            this.spawnDustBurst(h.x, hoverY, 16, '#67e8f9');
+            this.spawnDustBurst(h.x, hoverY, 12, '#fb923c');
+          }
+
           if (h.hp <= 0) {
             const rewardScore = h.maxHp >= 45 ? 260 : h.maxHp >= 30 ? 200 : 100;
-            const rewardEnergy = h.maxHp >= 45 ? 18 : h.maxHp >= 30 ? 14 : 10;
+            const rewardEnergy = Math.round(
+              (h.maxHp >= 45 ? 18 : h.maxHp >= 30 ? 14 : 10) * this.getManaGainMultiplier(),
+            );
+            if (h.maxHp >= 30) {
+              this.spawnManaOrb(h.x, hoverY - 8, h.maxHp >= 45 ? 22 : 16);
+            }
             this.level.hazards.splice(hIdx, 1);
             this.defeatedHazards++;
             this.score += rewardScore;
             this.energy = Math.min(this.maxEnergy, this.energy + rewardEnergy);
-            this.hitstopTimer = 0.035;
-            this.triggerShake(0.14, 4);
+            this.hitstopTimer = isChilled ? 0.05 : 0.035;
+            this.triggerShake(isChilled ? 0.18 : 0.14, isChilled ? 6 : 4);
           } else {
             h.hurtFlashTimer = 0.22;
             h.x = Math.max(h.minX, Math.min(h.maxX, h.x + fb.dir * 10));
@@ -1166,41 +1334,41 @@ export class GameEngine {
       }
       if (exploded) continue;
 
-      // Check collision with Stone Golem Boss hurtbox
+      // Check collision with active Boss hurtbox (Stone Golem or Crystal Archmage)
       if (this.boss && this.boss.anim !== 'defeat') {
-        const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
-        const hurtRect = this.getScaledBossBox(
-          this.boss.x,
-          this.boss.y,
-          bossDir,
-          this.sprites.golem.config.hurtbox,
-        );
+        const hurtRect = this.getBossHurtRect(this.boss);
         const closestX = Math.max(hurtRect.left, Math.min(fb.x, hurtRect.right));
         const closestY = Math.max(hurtRect.top, Math.min(fb.y, hurtRect.bottom));
         const dx = fb.x - closestX;
         const dy = fb.y - closestY;
         if (dx * dx + dy * dy <= 22 * 22) {
-          this.boss.hp = Math.max(0, this.boss.hp - 15);
+          const isChilled = this.boss.chilledTimer > 0;
+          const shatterBonus = isChilled ? 14 + (this.magicLevels.ice - 1) * 3 : 0;
+          if (isChilled) {
+            this.boss.chilledTimer = 0;
+          }
+          this.boss.hp = Math.max(0, this.boss.hp - (baseFireDmg + shatterBonus));
           this.boss.hurtFlashTimer = 0.18;
-          this.score += 25;
-          this.energy = Math.min(this.maxEnergy, this.energy + 6);
-          this.hitstopTimer = 0.035;
-          this.triggerShake(0.14, 4);
+          this.score += isChilled ? 95 : 25;
+          this.energy = Math.min(
+            this.maxEnergy,
+            this.energy + Math.round(6 * this.getManaGainMultiplier()),
+          );
+          this.hitstopTimer = isChilled ? 0.055 : 0.035;
+          this.triggerShake(isChilled ? 0.2 : 0.14, isChilled ? 6 : 4);
           this.spawnExplosion(fb.x, fb.y, fb.dir);
-          this.spawnDustBurst(fb.x, fb.y, 8, '#cbd5e1');
+          if (isChilled) {
+            gameAudio.playComboShatter();
+            this.spawnDustBurst(fb.x, fb.y, 16, '#67e8f9');
+          } else {
+            this.spawnDustBurst(fb.x, fb.y, 8, '#cbd5e1');
+          }
           this.fireballs.splice(i, 1);
 
           if (this.boss.hp <= 0) {
-            this.setBossAnim(this.boss, 'defeat');
-            this.boss.vx = 0;
-            this.bossProjectiles = [];
-            this.defeatedHazards++;
-            this.score += 500;
-            this.energy = Math.min(this.maxEnergy, this.energy + 25);
-            this.triggerShake(0.36, 8);
-            this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 24, '#ffd95e');
-            gameAudio.setBgmMode('silent');
+            this.handleBossDefeated(this.boss, '#ffd95e');
           } else if (
+            this.boss.kind === 'stone_golem' &&
             (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
             this.boss.staggerCooldown <= 0
           ) {
@@ -1345,12 +1513,19 @@ export class GameEngine {
           const dy = hoverY - closestY;
           if (dx * dx + dy * dy <= (h.radius + 8) * (h.radius + 8)) {
             ef.hitHazardIds.push(h.id);
-            const iceDmg = ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16;
+            const iceDmg =
+              (ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16) +
+              this.getIceBonusDamage();
             h.hp = Math.max(0, h.hp - iceDmg);
 
             if (h.hp <= 0) {
               const rewardScore = h.maxHp >= 45 ? 280 : h.maxHp >= 30 ? 220 : 120;
-              const rewardEnergy = h.maxHp >= 45 ? 16 : h.maxHp >= 30 ? 12 : 8;
+              const rewardEnergy = Math.round(
+                (h.maxHp >= 45 ? 16 : h.maxHp >= 30 ? 12 : 8) * this.getManaGainMultiplier(),
+              );
+              if (h.maxHp >= 30) {
+                this.spawnManaOrb(h.x, hoverY - 8, h.maxHp >= 45 ? 22 : 16);
+              }
               this.level.hazards.splice(hIdx, 1);
               this.defeatedHazards++;
               this.score += rewardScore;
@@ -1361,6 +1536,7 @@ export class GameEngine {
               this.spawnDustBurst(h.x, hoverY, 16, '#7dd3fc');
             } else {
               h.hurtFlashTimer = 0.22;
+              h.chilledTimer = 4.2;
               this.score += 35;
               this.hitstopTimer = 0.025;
               this.triggerShake(0.11, 3);
@@ -1371,20 +1547,14 @@ export class GameEngine {
           }
         }
 
-        // Hit Stone Golem Boss respecting hitCooldown
+        // Hit active Boss respecting hitCooldown (and apply Chilled slow/combo prime)
         if (
           this.boss &&
           this.boss.anim !== 'defeat' &&
           !ef.bossHitApplied &&
           this.iceBossHitCooldown <= 0
         ) {
-          const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
-          const hurtRect = this.getScaledBossBox(
-            this.boss.x,
-            this.boss.y,
-            bossDir,
-            this.sprites.golem.config.hurtbox,
-          );
+          const hurtRect = this.getBossHurtRect(this.boss);
           if (
             hitRect.right > hurtRect.left &&
             hitRect.left < hurtRect.right &&
@@ -1393,11 +1563,17 @@ export class GameEngine {
           ) {
             ef.bossHitApplied = true;
             this.iceBossHitCooldown = 0.2;
-            const iceDmg = ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16;
+            const iceDmg =
+              (ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16) +
+              this.getIceBonusDamage();
             this.boss.hp = Math.max(0, this.boss.hp - iceDmg);
             this.boss.hurtFlashTimer = 0.24;
+            this.boss.chilledTimer = 4.2;
             this.score += 65;
-            this.energy = Math.min(this.maxEnergy, this.energy + 6);
+            this.energy = Math.min(
+              this.maxEnergy,
+              this.energy + Math.round(6 * this.getManaGainMultiplier()),
+            );
             this.hitstopTimer = 0.045;
             this.triggerShake(0.22, 6);
             gameAudio.playIceShatter();
@@ -1407,16 +1583,9 @@ export class GameEngine {
             this.spawnDustBurst(impactX, impactY, 18, '#bae6fd');
 
             if (this.boss.hp <= 0) {
-              this.setBossAnim(this.boss, 'defeat');
-              this.boss.vx = 0;
-              this.bossProjectiles = [];
-              this.defeatedHazards++;
-              this.score += 500;
-              this.energy = Math.min(this.maxEnergy, this.energy + 25);
-              this.triggerShake(0.36, 8);
-              this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 26, '#7dd3fc');
-              gameAudio.setBgmMode('silent');
+              this.handleBossDefeated(this.boss, '#7dd3fc');
             } else if (
+              this.boss.kind === 'stone_golem' &&
               (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
               this.boss.staggerCooldown <= 0
             ) {
@@ -1456,15 +1625,9 @@ export class GameEngine {
       }
     }
 
-    // Apply Final Attack beam hit to Stone Golem Boss (with hitCooldown guard)
+    // Apply Final Attack beam hit to active Boss (with hitCooldown guard)
     if (this.boss && this.boss.anim !== 'defeat' && this.finalAttackHitCooldown <= 0) {
-      const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
-      const hurtRect = this.getScaledBossBox(
-        this.boss.x,
-        this.boss.y,
-        bossDir,
-        this.sprites.golem.config.hurtbox,
-      );
+      const hurtRect = this.getBossHurtRect(this.boss);
 
       if (
         beamRect.right > hurtRect.left &&
@@ -1473,7 +1636,7 @@ export class GameEngine {
         beamRect.top < hurtRect.bottom
       ) {
         this.finalAttackHitCooldown = 0.45;
-        const damage = Math.max(60, Math.ceil(this.boss.maxHp * 0.35));
+        const damage = Math.max(60, Math.ceil(this.boss.maxHp * 0.35)) + (this.magicLevels.fire - 1) * 8;
         this.boss.hp = Math.max(0, this.boss.hp - damage);
         this.boss.hurtFlashTimer = 0.32;
         this.score += 150;
@@ -1486,15 +1649,11 @@ export class GameEngine {
         this.spawnDustBurst(impactX, impactY, 22, '#ffd95e');
 
         if (this.boss.hp <= 0) {
-          this.setBossAnim(this.boss, 'defeat');
-          this.boss.vx = 0;
-          this.bossProjectiles = [];
-          this.defeatedHazards++;
-          this.score += 1000;
-          this.energy = Math.min(this.maxEnergy, this.energy + 35);
-          this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 30, '#ffd95e');
-          gameAudio.setBgmMode('silent');
-        } else if (this.boss.anim === 'idle' || this.boss.anim === 'walk') {
+          this.handleBossDefeated(this.boss, '#ffd95e', 1000, 35);
+        } else if (
+          this.boss.kind === 'stone_golem' &&
+          (this.boss.anim === 'idle' || this.boss.anim === 'walk')
+        ) {
           this.setBossAnim(this.boss, 'hurt');
           this.boss.staggerCooldown = 1.6;
         }
@@ -1673,6 +1832,9 @@ export class GameEngine {
       if ((h.hurtFlashTimer ?? 0) > 0) {
         h.hurtFlashTimer = Math.max(0, (h.hurtFlashTimer ?? 0) - dt);
       }
+      if ((h.chilledTimer ?? 0) > 0) {
+        h.chilledTimer = Math.max(0, (h.chilledTimer ?? 0) - dt);
+      }
 
       const isAttacker =
         h.kind === 'ember_imp' || h.kind === 'iron_guardian' || h.kind === 'frost_knight';
@@ -1714,8 +1876,9 @@ export class GameEngine {
 
       if (isWindingUp) continue;
 
+      const chillSlow = (h.chilledTimer ?? 0) > 0 ? 0.62 : 1;
       const prevX = h.x;
-      h.x += h.vx * dt;
+      h.x += h.vx * chillSlow * dt;
 
       const halfW = h.radius + 2;
       const halfH = h.radius + 6;
@@ -1757,6 +1920,67 @@ export class GameEngine {
     }
   }
 
+  private spawnManaOrb(x: number, y: number, energyAmount: number) {
+    this.manaOrbs.push({
+      id: this.nextProjectileId++,
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 70,
+      vy: -210,
+      energyAmount,
+      age: 0,
+    });
+  }
+
+  private updateManaOrbs(dt: number) {
+    if (this.gameState !== 'PLAYING' || this.manaOrbs.length === 0) return;
+
+    const pCenterY = this.py - (this.crouching ? CROUCH_H * 0.5 : STAND_H * 0.5);
+    for (let i = this.manaOrbs.length - 1; i >= 0; i--) {
+      const orb = this.manaOrbs[i];
+      orb.age += dt;
+      orb.vy = Math.min(480, orb.vy + 720 * dt);
+      orb.x += orb.vx * dt;
+      orb.y += orb.vy * dt;
+      orb.vx *= Math.max(0, 1 - 3 * dt);
+
+      // Gentle magnet pull when player approaches
+      const dx = this.px - orb.x;
+      const dy = pCenterY - orb.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < 92 * 92 && distSq > 4) {
+        const dist = Math.sqrt(distSq);
+        orb.x += (dx / dist) * 210 * dt;
+        orb.y += (dy / dist) * 210 * dt;
+      }
+
+      // Land gently on platforms
+      for (const p of this.level.platforms) {
+        if (orb.x >= p.x && orb.x <= p.x + p.w && orb.vy >= 0 && orb.y + 10 >= p.y && orb.y - 12 <= p.y) {
+          orb.y = p.y - 12;
+          orb.vy = 0;
+          break;
+        }
+      }
+
+      // Collect orb
+      if (distSq <= 30 * 30) {
+        const gained = Math.round(orb.energyAmount * this.getManaGainMultiplier());
+        this.energy = Math.min(this.maxEnergy, this.energy + gained);
+        this.score += 75;
+        gameAudio.playCollect(true);
+        this.spawnDustBurst(orb.x, orb.y, 12, '#67e8f9');
+        this.manaOrbs.splice(i, 1);
+        this.emitHudSnapshot();
+        continue;
+      }
+
+      if (orb.age > 16 || orb.y > LOGICAL_HEIGHT + 90) {
+        this.manaOrbs.splice(i, 1);
+      }
+    }
+  }
+
   private updateWorldInteractions(dt: number) {
     this.updateHazards(dt);
 
@@ -1777,7 +2001,10 @@ export class GameEngine {
       if (dx * dx + dy * dy <= 22 * 22) {
         c.collected = true;
         this.score += c.kind === 'rune' ? 150 : 50;
-        this.energy = Math.min(this.maxEnergy, this.energy + (c.kind === 'rune' ? 15 : 8));
+        const energyGain = Math.round(
+          (c.kind === 'rune' ? 15 : 8) * this.getManaGainMultiplier(),
+        );
+        this.energy = Math.min(this.maxEnergy, this.energy + energyGain);
         gameAudio.playCollect(c.kind === 'rune');
         this.spawnDustBurst(c.x, c.y, 12, c.kind === 'rune' ? '#ffd95e' : '#5cd0ff');
         this.emitHudSnapshot();
@@ -1830,8 +2057,8 @@ export class GameEngine {
     dir: 1 | -1,
     box: GolemBox,
   ) {
-    const w = box.width * GOLEM_SCALE;
-    const h = box.height * GOLEM_SCALE;
+    const width = box.width * GOLEM_SCALE;
+    const height = box.height * GOLEM_SCALE;
     const left =
       dir === 1
         ? originX + box.x * GOLEM_SCALE
@@ -1840,11 +2067,54 @@ export class GameEngine {
     return {
       left,
       top,
-      right: left + w,
-      bottom: top + h,
-      width: w,
-      height: h,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
     };
+  }
+
+  private getBossHurtRect(boss: BossState) {
+    if (boss.kind === 'crystal_archmage') {
+      return {
+        left: boss.x - 36,
+        top: boss.y - 116,
+        right: boss.x + 36,
+        bottom: boss.y,
+        width: 72,
+        height: 116,
+      };
+    }
+    const bossDir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+    return this.getScaledBossBox(boss.x, boss.y, bossDir, this.sprites.golem.config.hurtbox);
+  }
+
+  private handleBossDefeated(
+    boss: BossState,
+    burstColor: string,
+    bonusScore = 500,
+    bonusEnergy = 25,
+  ) {
+    this.setBossAnim(boss, 'defeat');
+    boss.vx = 0;
+    boss.castKind = null;
+    this.bossProjectiles = [];
+    this.skyWarnings = [];
+    this.defeatedHazards++;
+    this.score += bonusScore;
+    this.energy = Math.min(
+      this.maxEnergy,
+      this.energy + Math.round(bonusEnergy * this.getManaGainMultiplier()),
+    );
+    this.triggerShake(0.36, 8);
+    if (boss.kind === 'crystal_archmage') {
+      this.spawnExplosion(boss.x, boss.y - 62, 1);
+      this.spawnCrystalShatterBurst(boss.x, boss.y - 62, 24);
+      gameAudio.playComboShatter();
+    } else {
+      this.spawnDustBurst(boss.x, boss.y - 60 * GOLEM_SCALE, 26, burstColor);
+    }
+    gameAudio.setBgmMode('silent');
   }
 
   private setBossAnim(boss: BossState, nextAnim: BossAnimName) {
@@ -1857,8 +2127,10 @@ export class GameEngine {
     boss.projectileFired = false;
     if (nextAnim === 'idle') {
       boss.idleDuration = 0.25 + Math.random() * 0.25;
+      boss.castKind = null;
     } else if (nextAnim === 'walk') {
       boss.walkDuration = 1.25 + Math.random() * 0.85;
+      boss.castKind = null;
     }
   }
 
@@ -1866,13 +2138,25 @@ export class GameEngine {
     const boss = this.boss;
     if (!boss || this.gameState !== 'PLAYING') return;
 
+    if (boss.hurtFlashTimer > 0) {
+      boss.hurtFlashTimer = Math.max(0, boss.hurtFlashTimer - dt);
+    }
+    if (boss.chilledTimer > 0) {
+      boss.chilledTimer = Math.max(0, boss.chilledTimer - dt);
+    }
+    if (boss.teleportFlash > 0) {
+      boss.teleportFlash = Math.max(0, boss.teleportFlash - dt);
+    }
+
+    if (boss.kind === 'crystal_archmage') {
+      this.updateArchmageBoss(dt, boss);
+      return;
+    }
+
     const cfg = this.sprites.golem.config;
     const animDef = cfg.animations[boss.anim];
     const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
 
-    if (boss.hurtFlashTimer > 0) {
-      boss.hurtFlashTimer = Math.max(0, boss.hurtFlashTimer - dt);
-    }
     if ((boss.anim === 'idle' || boss.anim === 'walk') && boss.attackCooldown > 0) {
       boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
     }
@@ -2035,7 +2319,8 @@ export class GameEngine {
         }
       } else {
         // Walk: relentlessly chase player across the arena
-        const baseChaseSpeed = (118 + (bossTier - 1) * 14) * GOLEM_SCALE * 0.65;
+        const chillMult = boss.chilledTimer > 0 ? 0.68 : 1;
+        const baseChaseSpeed = (118 + (bossTier - 1) * 14) * GOLEM_SCALE * 0.65 * chillMult;
         const moveSign: 1 | -1 = this.px >= boss.x ? 1 : -1;
         if (distToPlayer > 280) {
           boss.vx = moveSign * baseChaseSpeed * 1.15;
@@ -2093,6 +2378,218 @@ export class GameEngine {
     }
   }
 
+  private updateArchmageBoss(dt: number, boss: BossState) {
+    const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    const arenaMin = Math.max(150, this.level.arenaMinX ?? 180);
+    const arenaMax = Math.min(this.level.worldWidth - 150, this.level.arenaMaxX ?? this.level.worldWidth - 150);
+
+    boss.stateTimer += dt;
+
+    if (boss.anim === 'defeat') {
+      const prevTimer = boss.defeatHoldTimer;
+      boss.defeatHoldTimer += dt;
+
+      if (boss.defeatHoldTimer < 0.85) {
+        boss.y = Math.min(groundY - 22, boss.y + 38 * dt);
+        const stageTimes = [0.18, 0.36, 0.54, 0.7];
+        const offsets: [number, number][] = [
+          [-22, -88],
+          [24, -52],
+          [-18, -38],
+          [14, -98],
+        ];
+        stageTimes.forEach((st, idx) => {
+          if (prevTimer < st && boss.defeatHoldTimer >= st) {
+            const [ox, oy] = offsets[idx];
+            this.spawnExplosion(boss.x + ox, boss.y + oy, idx % 2 === 0 ? 1 : -1);
+            this.spawnCrystalShatterBurst(boss.x + ox, boss.y + oy, 14);
+            this.triggerShake(0.18, 6);
+            if (idx % 2 === 1) {
+              gameAudio.playIceShatter();
+            }
+          }
+        });
+      }
+
+      if (prevTimer < 0.85 && boss.defeatHoldTimer >= 0.85) {
+        // Grand finale shatter explosion!
+        this.spawnExplosion(boss.x, boss.y - 64, 1);
+        this.spawnExplosion(boss.x - 24, boss.y - 82, -1);
+        this.spawnExplosion(boss.x + 24, boss.y - 46, 1);
+        this.spawnCrystalShatterBurst(boss.x, boss.y - 64, 56);
+        this.spawnDustBurst(boss.x, boss.y - 64, 24, '#ffffff');
+        this.triggerShake(0.45, 11);
+        gameAudio.playBossShatterExplosion();
+      }
+
+      if (
+        boss.defeatHoldTimer >= 1.5 &&
+        !this.finalAttackActive &&
+        !this.iceAttackActive &&
+        !boss.defeatFinished
+      ) {
+        boss.defeatFinished = true;
+        this.spawnDustBurst(boss.x, boss.y - 54, 24, '#ffd95e');
+        this.triggerFinishOverlay();
+      }
+      return;
+    }
+
+    if (this.px < boss.x - 10) boss.facing = 'left';
+    else if (this.px > boss.x + 10) boss.facing = 'right';
+
+    if (boss.anim === 'idle' || boss.anim === 'walk') {
+      boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
+      const chillMult = boss.chilledTimer > 0 ? 0.68 : 1;
+
+      // Smoothly glide toward hover target height & preferred mid-range distance
+      const idealOffset = this.px < (arenaMin + arenaMax) * 0.5 ? 250 : -250;
+      const desiredX = Math.max(arenaMin, Math.min(arenaMax, this.px + idealOffset));
+      const dx = desiredX - boss.x;
+      const dy = boss.archTargetY - boss.y;
+      const moveSpeed = (165 + (bossTier - 1) * 14) * chillMult;
+      boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + Math.sign(dx) * Math.min(Math.abs(dx), moveSpeed * dt)));
+      boss.y += Math.sign(dy) * Math.min(Math.abs(dy), 115 * dt);
+
+      if (boss.attackCooldown <= 0 && boss.stateTimer >= 0.75) {
+        const roll = Math.random();
+        if (roll < 0.42) {
+          boss.anim = 'boulder_toss';
+          boss.castKind = 'arcane_orb';
+        } else if (roll < 0.74) {
+          boss.anim = 'laser_beam';
+          boss.castKind = 'sky_rain';
+        } else {
+          boss.anim = 'ground_slam';
+          boss.castKind = 'frost_nova';
+        }
+        boss.stateTimer = 0;
+        boss.projectileFired = false;
+        boss.attackCooldown = Math.max(1.25, 2.0 - (bossTier - 1) * 0.14);
+      }
+    } else {
+      // Casting windup -> release -> recover
+      if (boss.stateTimer >= 0.36 && !boss.projectileFired) {
+        boss.projectileFired = true;
+        const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+
+        if (boss.castKind === 'arcane_orb') {
+          const spawnX = boss.x + dir * 28;
+          const spawnY = boss.y - 68;
+          const targetY = this.py - (this.crouching ? CROUCH_H * 0.5 : STAND_H * 0.55);
+          const dx = this.px - spawnX;
+          const dy = targetY - spawnY;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const speed = 290 + (bossTier - 1) * 20;
+          for (const spreadVy of [-42, 42]) {
+            this.bossProjectiles.push({
+              id: this.nextProjectileId++,
+              kind: 'arcane_orb',
+              x: spawnX,
+              y: spawnY,
+              vx: (dx / len) * speed,
+              vy: (dy / len) * speed + spreadVy,
+              gravity: 0,
+              dir,
+              age: 0,
+            });
+          }
+          gameAudio.playArchmageCast('orb');
+          this.spawnDustBurst(spawnX, spawnY, 12, '#c084fc');
+        } else if (boss.castKind === 'sky_rain') {
+          const count = Math.min(5, 3 + Math.floor(bossTier / 2));
+          for (let k = 0; k < count; k++) {
+            const offset = (k - (count - 1) / 2) * 105 + (Math.random() - 0.5) * 32;
+            const wx = Math.max(arenaMin - 40, Math.min(arenaMax + 40, this.px + offset));
+            this.skyWarnings.push({
+              id: this.nextProjectileId++,
+              x: wx,
+              targetY: groundY,
+              timer: 0.68,
+              maxTimer: 0.68,
+            });
+          }
+          gameAudio.playArchmageCast('rain');
+          this.spawnDustBurst(boss.x, boss.y - 96, 14, '#f472b6');
+        } else if (boss.castKind === 'frost_nova') {
+          // Arcane blink to opposite side of player + fire dual frost waves!
+          this.spawnDustBurst(boss.x, boss.y - 60, 18, '#67e8f9');
+          const blinkRight = this.px < (arenaMin + arenaMax) * 0.5;
+          const nextX = blinkRight
+            ? Math.min(arenaMax, Math.max(arenaMin + 120, this.px + 290))
+            : Math.max(arenaMin, Math.min(arenaMax - 120, this.px - 290));
+          const highPerch = Math.random() > 0.45;
+          boss.x = nextX;
+          boss.archTargetY = highPerch ? groundY - 146 : groundY - 94;
+          boss.y = boss.archTargetY;
+          boss.teleportFlash = 0.25;
+
+          for (const waveDir of [-1, 1] as const) {
+            this.bossProjectiles.push({
+              id: this.nextProjectileId++,
+              kind: 'frost_wave',
+              x: boss.x + waveDir * 24,
+              y: groundY - 26,
+              vx: waveDir * 270,
+              vy: 0,
+              gravity: 0,
+              dir: waveDir,
+              age: 0,
+            });
+          }
+          gameAudio.playArchmageCast('blink');
+          this.spawnDustBurst(boss.x, boss.y - 60, 20, '#67e8f9');
+        }
+      }
+
+      if (boss.stateTimer >= 0.78) {
+        boss.anim = 'walk';
+        boss.castKind = null;
+        boss.stateTimer = 0;
+        boss.archTargetY = groundY - (Math.random() > 0.5 ? 132 : 92);
+      }
+    }
+
+    // Contact damage against Archmage hurtbox
+    if (this.invulnTimer <= 0) {
+      const activeW = this.crouching ? CROUCH_W : STAND_W;
+      const activeH = this.crouching ? CROUCH_H : STAND_H;
+      const bodyRect = this.getBossHurtRect(boss);
+      if (
+        this.px + activeW / 2 > bodyRect.left + 8 &&
+        this.px - activeW / 2 < bodyRect.right - 8 &&
+        this.py > bodyRect.top + 8 &&
+        this.py - activeH < bodyRect.bottom - 8
+      ) {
+        this.applyDamage(20, false, Math.sign(this.px - boss.x) || -1);
+      }
+    }
+  }
+
+  private updateSkyWarnings(dt: number) {
+    if (this.gameState !== 'PLAYING' || this.skyWarnings.length === 0) return;
+    for (let i = this.skyWarnings.length - 1; i >= 0; i--) {
+      const w = this.skyWarnings[i];
+      w.timer -= dt;
+      if (w.timer <= 0) {
+        this.bossProjectiles.push({
+          id: this.nextProjectileId++,
+          kind: 'sky_shard',
+          x: w.x,
+          y: -18,
+          vx: 0,
+          vy: 420,
+          gravity: 220,
+          dir: 1,
+          age: 0,
+        });
+        this.spawnDustBurst(w.x, 12, 8, '#f472b6');
+        this.skyWarnings.splice(i, 1);
+      }
+    }
+  }
+
   private updateBossProjectiles(dt: number) {
     if (this.gameState !== 'PLAYING' || this.bossProjectiles.length === 0) return;
 
@@ -2103,15 +2600,27 @@ export class GameEngine {
     const pRight = this.px + activeW / 2;
     const pTop = this.py - activeH;
     const pBottom = this.py;
+    const arenaGroundY =
+      this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
 
     for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
       const proj = this.bossProjectiles[i];
+      proj.age = (proj.age ?? 0) + dt;
       proj.x += proj.vx * dt;
       proj.vy += proj.gravity * dt;
       proj.y += proj.vy * dt;
 
-      const pCfg = cfg.projectiles[proj.kind];
-      const hitRect = this.getScaledBossBox(proj.x, proj.y, proj.dir, pCfg.hitbox);
+      let hitRect: { left: number; top: number; right: number; bottom: number };
+      if (proj.kind === 'laser' || proj.kind === 'boulder') {
+        const pCfg = cfg.projectiles[proj.kind];
+        hitRect = this.getScaledBossBox(proj.x, proj.y, proj.dir, pCfg.hitbox);
+      } else if (proj.kind === 'sky_shard') {
+        hitRect = { left: proj.x - 8, top: proj.y - 16, right: proj.x + 8, bottom: proj.y + 14 };
+      } else if (proj.kind === 'frost_wave') {
+        hitRect = { left: proj.x - 12, top: proj.y - 22, right: proj.x + 12, bottom: proj.y + 22 };
+      } else {
+        hitRect = { left: proj.x - 10, top: proj.y - 10, right: proj.x + 10, bottom: proj.y + 10 };
+      }
 
       // Hit player
       if (
@@ -2121,29 +2630,36 @@ export class GameEngine {
         pTop < hitRect.bottom
       ) {
         if (this.invulnTimer <= 0) {
-          this.applyDamage(proj.kind === 'boulder' ? 25 : 20, false, proj.dir);
+          const dmg = proj.kind === 'boulder' || proj.kind === 'sky_shard' ? 25 : 20;
+          this.applyDamage(dmg, false, proj.dir);
         }
-        this.spawnDustBurst(
-          proj.x,
-          proj.y,
-          12,
-          proj.kind === 'laser' ? '#67e8f9' : '#a8a29e',
-        );
+        const burstCol =
+          proj.kind === 'sky_shard' || proj.kind === 'arcane_orb'
+            ? '#e879f9'
+            : proj.kind === 'laser' || proj.kind === 'frost_wave'
+              ? '#67e8f9'
+              : '#a8a29e';
+        this.spawnDustBurst(proj.x, proj.y, 12, burstCol);
         this.bossProjectiles.splice(i, 1);
         continue;
       }
 
-      // Boulder impacts actual arena ground / solid surfaces
-      const arenaGroundY = this.boss?.y ?? this.level.platforms[0]?.y ?? GROUND_Y;
-      if (proj.kind === 'boulder' && hitRect.bottom >= arenaGroundY) {
+      // Boulder or Sky Shard impacts actual arena ground / solid surfaces
+      if ((proj.kind === 'boulder' || proj.kind === 'sky_shard') && hitRect.bottom >= arenaGroundY) {
         gameAudio.playLand();
-        this.spawnDustBurst(proj.x, arenaGroundY - 4, 12, '#a8a29e');
+        this.spawnDustBurst(
+          proj.x,
+          arenaGroundY - 4,
+          12,
+          proj.kind === 'sky_shard' ? '#f472b6' : '#a8a29e',
+        );
         this.bossProjectiles.splice(i, 1);
         continue;
       }
 
       // World boundary cleanup
       if (
+        (proj.age ?? 0) > 6 ||
         proj.x < -140 ||
         proj.x > this.level.worldWidth + 140 ||
         proj.y > LOGICAL_HEIGHT + 120
@@ -2292,6 +2808,27 @@ export class GameEngine {
   }
 
   private applyDamage(amount: number, respawnAtCheckpoint: boolean, knockDir = -1) {
+    if (this.shieldTimer > 0) {
+      this.invulnTimer = Math.max(this.invulnTimer, 0.55);
+      this.shieldFlashTimer = 0.25;
+      this.hitstopTimer = 0.03;
+      this.triggerShake(0.14, 4);
+      gameAudio.playShieldBlock();
+      this.spawnDustBurst(this.px, this.py - 56, 18, '#5eead4');
+      if (respawnAtCheckpoint) {
+        this.px = this.spawnX;
+        this.py = this.spawnY;
+        this.vx = 0;
+        this.vy = 0;
+      } else {
+        this.vx = knockDir * 150;
+        this.vy = -170;
+        this.grounded = false;
+      }
+      this.emitHudSnapshot();
+      return;
+    }
+
     this.energy = Math.max(0, this.energy - amount);
     this.invulnTimer = 1.25;
     this.hitstopTimer = 0.045;
@@ -2334,6 +2871,26 @@ export class GameEngine {
         size: Math.random() > 0.5 ? 4 : 3,
         color,
         gravity: 280,
+      });
+    }
+  }
+
+  private spawnCrystalShatterBurst(cx: number, cy: number, count: number) {
+    const palette = ['#67e8f9', '#e879f9', '#c084fc', '#fef08a', '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const speed = 95 + Math.random() * 245;
+      const maxLife = 0.5 + Math.random() * 0.45;
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * 18,
+        y: cy + (Math.random() - 0.5) * 24,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 65,
+        life: maxLife,
+        maxLife,
+        size: Math.random() > 0.6 ? 6 : Math.random() > 0.3 ? 5 : 4,
+        color: palette[i % palette.length],
+        gravity: 340,
       });
     }
   }
@@ -2456,10 +3013,15 @@ export class GameEngine {
       ctx.fillRect(goalSx - 3, Math.round(this.level.goalY - 221 + orbBob), 6, 6);
     }
 
-    // 6. Collectibles & Hazards
+    // 6. Collectibles, Mana Orbs & Hazards
     for (const c of this.level.collectibles) {
       if (c.x > this.camX - 320 && c.x < this.camX + this.viewW + 320) {
         drawCollectible(ctx, c, this.camX, this.simTime);
+      }
+    }
+    for (const orb of this.manaOrbs) {
+      if (orb.x > this.camX - 120 && orb.x < this.camX + this.viewW + 120) {
+        drawManaOrb(ctx, orb, this.camX, this.simTime);
       }
     }
     for (const h of this.level.hazards) {
@@ -2468,7 +3030,10 @@ export class GameEngine {
       }
     }
 
-    // 6b. Stone Golem Boss (every 5th level)
+    // 6b. Boss (Stone Golem or Crystal Archmage) & Sky Crystal Rain Warnings
+    for (const warn of this.skyWarnings) {
+      drawSkyWarning(ctx, warn, this.camX, this.simTime);
+    }
     this.drawBoss(ctx);
 
     // 7. Player Sprite (exact pivot placement + horizontal flip around pivot)
@@ -2557,6 +3122,41 @@ export class GameEngine {
     const boss = this.boss;
     if (!boss) return;
 
+    if (boss.kind === 'crystal_archmage') {
+      const arenaGroundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+      drawCrystalArchmageBoss(
+        ctx,
+        {
+          x: boss.x,
+          y: boss.y,
+          facing: boss.facing,
+          anim: boss.anim,
+          hp: boss.hp,
+          maxHp: boss.maxHp,
+          hurtFlashTimer: boss.hurtFlashTimer,
+          chilledTimer: boss.chilledTimer,
+          teleportFlash: boss.teleportFlash,
+          castKind: boss.castKind,
+          defeatTimer: boss.defeatHoldTimer,
+        },
+        this.camX,
+        arenaGroundY,
+        this.simTime,
+      );
+      if (this.debugOpts.showHitbox) {
+        const hurt = this.getBossHurtRect(boss);
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          Math.round(hurt.left - this.camX),
+          Math.round(hurt.top),
+          Math.round(hurt.width),
+          Math.round(hurt.height),
+        );
+      }
+      return;
+    }
+
     const cfg = this.sprites.golem.config;
     const animDef = cfg.animations[boss.anim];
     const spriteIdx = animDef.frames[Math.min(animDef.frames.length - 1, boss.framePos)] ?? 0;
@@ -2582,13 +3182,22 @@ export class GameEngine {
     }
     ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
 
-    // Crisp damage flash without smooth blur
+    // Crisp damage flash or chilled frost aura
     if (boss.hurtFlashTimer > 0 && Math.floor(boss.hurtFlashTimer * 30) % 2 === 0) {
       ctx.globalAlpha = 0.5;
       ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
     }
     ctx.restore();
+
+    if (boss.chilledTimer > 0 && boss.anim !== 'defeat') {
+      const tw = Math.floor(this.simTime * 10) % 2 === 0;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.fillRect(sx - 44, sy - 118, 88, 114);
+      ctx.fillStyle = tw ? '#e0f2fe' : '#38bdf8';
+      ctx.fillRect(sx - 42, sy - 96, 6, 6);
+      ctx.fillRect(sx + 36, sy - 74, 6, 6);
+    }
 
     if (this.debugOpts.showHitbox) {
       const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
@@ -2612,6 +3221,11 @@ export class GameEngine {
     const drawH = Math.round(cfg.meta.frameHeight * GOLEM_SCALE);
 
     for (const proj of this.bossProjectiles) {
+      if (proj.kind !== 'laser' && proj.kind !== 'boulder') {
+        drawArchmageProjectile(ctx, proj, this.camX, this.simTime);
+        continue;
+      }
+
       const pCfg = cfg.projectiles[proj.kind];
       const frameCanvas = this.sprites.golem.frames[pCfg.frame];
       if (!frameCanvas) continue;
@@ -2796,6 +3410,56 @@ export class GameEngine {
       ctx.restore();
     }
 
+    // Protective Shield Pixel Barrier
+    if (this.shieldTimer > 0) {
+      const expiringBlink =
+        this.shieldTimer < 0.75 && Math.floor(this.shieldTimer * 18) % 2 === 0;
+      if (!expiringBlink) {
+        const bodyH = this.crouching ? CROUCH_H : STAND_H;
+        const halfW = 34;
+        const halfH = Math.round(bodyH * 0.56);
+        const cy = screenY - Math.round(bodyH * 0.5) + bodyOffsetY;
+        const pulse = Math.round(Math.sin(this.simTime * 10) * 2);
+        const rw = halfW + pulse;
+        const rh = halfH + pulse;
+        const bright = this.shieldFlashTimer > 0;
+
+        ctx.save();
+        // Translucent arcane shield interior
+        ctx.fillStyle = bright
+          ? 'rgba(204, 251, 241, 0.38)'
+          : 'rgba(45, 212, 191, 0.16)';
+        ctx.fillRect(screenX - rw + 4, cy - rh + 4, (rw - 4) * 2, (rh - 4) * 2);
+
+        // Stepped pixel octagon barrier outline
+        const borderCol = bright ? '#ffffff' : '#5eead4';
+        const trimCol = bright ? '#fef08a' : '#2dd4bf';
+        ctx.fillStyle = borderCol;
+        // Top & bottom beveled caps
+        ctx.fillRect(screenX - rw + 10, cy - rh, (rw - 10) * 2, 3);
+        ctx.fillRect(screenX - rw + 10, cy + rh - 3, (rw - 10) * 2, 3);
+        ctx.fillRect(screenX - rw + 5, cy - rh + 3, 6, 3);
+        ctx.fillRect(screenX + rw - 11, cy - rh + 3, 6, 3);
+        ctx.fillRect(screenX - rw + 5, cy + rh - 6, 6, 3);
+        ctx.fillRect(screenX + rw - 11, cy + rh - 6, 6, 3);
+        // Side barrier walls
+        ctx.fillRect(screenX - rw, cy - rh + 6, 3, (rh - 6) * 2);
+        ctx.fillRect(screenX + rw - 3, cy - rh + 6, 3, (rh - 6) * 2);
+
+        // Orbiting barrier runes
+        for (let r = 0; r < 2; r++) {
+          const ang = this.simTime * 5.2 + r * Math.PI;
+          const ox = Math.round(screenX + Math.cos(ang) * (rw + 3));
+          const oy = Math.round(cy + Math.sin(ang) * (rh * 0.65));
+          ctx.fillStyle = trimCol;
+          ctx.fillRect(ox - 3, oy - 3, 6, 6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(ox - 1, oy - 1, 2, 2);
+        }
+        ctx.restore();
+      }
+    }
+
     // Debug Overlays: Hitbox & Pivot
     if (this.debugOpts.showHitbox) {
       const w = this.crouching ? CROUCH_W : STAND_W;
@@ -2886,6 +3550,7 @@ export class GameEngine {
       defeatedHazards: this.defeatedHazards,
       boss: this.boss
         ? {
+            kind: this.boss.kind,
             hp: this.boss.hp,
             maxHp: this.boss.maxHp,
             defeated: this.boss.anim === 'defeat',
@@ -2894,10 +3559,19 @@ export class GameEngine {
       iceAttackAvailable: this.canTriggerIceAttack(),
       iceAttackActive: this.iceAttackActive,
       iceAttackCooldown: Number(this.iceAttackCooldown.toFixed(1)),
-      iceAttackMaxCooldown: ICE_ATTACK_COOLDOWN_SEC,
+      iceAttackMaxCooldown: Number(this.getIceCooldownSec().toFixed(1)),
+      shieldAvailable: this.canTriggerShield(),
+      shieldActive: this.shieldTimer > 0,
+      shieldRemaining: Number(this.shieldTimer.toFixed(1)),
+      shieldCooldown: Number(this.shieldCooldown.toFixed(1)),
+      shieldMaxCooldown: Number(this.getShieldCooldownSec().toFixed(1)),
       finalAttackAvailable: this.canTriggerFinalAttack(),
       finalAttackActive: this.finalAttackActive,
       attackLocked: this.isActionInputLocked(),
+      magicLevels: { ...this.magicLevels },
+      isBonusLevel: Boolean(this.level.isBonusLevel),
+      pendingMagicUpgrade: this.pendingMagicUpgrade,
+      lastUpgradedMagic: this.lastUpgradedMagic,
     });
   }
 

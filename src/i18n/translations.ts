@@ -55,7 +55,27 @@ export interface TranslationStrings {
   resetProgressBtn: string;
   bossPrefix: string;
   bossGolemName: string;
+  bossArchmageName: string;
   bossDefeatedLabel: string;
+  // Magic / Mana Levels & Bonus Sanctuary
+  magicStatusPrefix: string;
+  fireMagicShort: string;
+  iceMagicShort: string;
+  manaMagicShort: string;
+  magicLevelSummaryTitle: string;
+  bonusLevelBadge: string;
+  bonusLevelHudHint: string;
+  bonusClearedTitle: (region: number) => string;
+  bonusClearedDesc: string;
+  upgradePromptChoose: string;
+  upgradeAppliedBadge: string;
+  upgradeSelectFirstHint: string;
+  fireUpgradeTitle: string;
+  fireUpgradeDesc: string;
+  iceUpgradeTitle: string;
+  iceUpgradeDesc: string;
+  manaUpgradeTitle: string;
+  manaUpgradeDesc: string;
   // Pause Overlay
   pausedTitle: string;
   pausedDesc: (region: number) => string;
@@ -88,6 +108,9 @@ export interface TranslationStrings {
   iceAttackBtn: string;
   iceAttackAria: string;
   iceReadyLabel: string;
+  shieldBtn: string;
+  shieldAria: string;
+  shieldActiveBadge: string;
   finalAttackBtn: string;
   finalAttackAria: string;
   // Debug Panel
@@ -123,7 +146,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameSubtitle:
       'Jelajahi padang reruntuhan kuno, lompati pulau melayang, dan kumpulkan relik langit menuju altar suci.',
     startGame: 'MULAI BERMAIN',
-    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Api · R/Q Es · Esc Jeda',
+    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Api · K/Shift Pelindung · R/Q Es · Esc Jeda',
     createdBy: 'Dibuat oleh',
     regionWord: 'Wilayah',
     relicsLabel: 'Relik',
@@ -147,7 +170,27 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     resetProgressBtn: 'Reset Progres',
     bossPrefix: 'BOS',
     bossGolemName: 'GOLEM BATU',
+    bossArchmageName: 'ARCHMAGE KRISTAL',
     bossDefeatedLabel: 'TUMBANG',
+    magicStatusPrefix: 'Sihir',
+    fireMagicShort: 'Api',
+    iceMagicShort: 'Es',
+    manaMagicShort: 'Mana',
+    magicLevelSummaryTitle: 'Level Sihir & Mana',
+    bonusLevelBadge: 'BONUS · KUIL MANA',
+    bonusLevelHudHint: 'Zona Aman · Kumpulkan Kristal Menuju Altar',
+    bonusClearedTitle: (region) => `KUIL MANA ${region} TERBUKA!`,
+    bonusClearedDesc:
+      'Energi suci kuil mengalir kepadamu. Pilih 1 kekuatan sihir atau mana untuk ditingkatkan:',
+    upgradePromptChoose: 'Pilih Peningkatan Sihir / Mana:',
+    upgradeAppliedBadge: 'MENINGKAT!',
+    upgradeSelectFirstHint: 'Pilih salah satu peningkatan sihir di atas untuk melanjutkan.',
+    fireUpgradeTitle: 'Sihir Api',
+    fireUpgradeDesc: 'Damage Bola Api +5 & tembakan lebih cepat',
+    iceUpgradeTitle: 'Sihir Es',
+    iceUpgradeDesc: 'Damage Duri Es +4 & cooldown lebih singkat',
+    manaUpgradeTitle: 'Kapasitas Mana',
+    manaUpgradeDesc: 'Maks Energi +20 & pemulihan Mana Orb lebih besar',
     pausedTitle: 'Permainan Dijeda',
     pausedDesc: (region) =>
       `Wilayah ${region} — Tekan Esc untuk melanjutkan atau mulai ulang dari awal.`,
@@ -179,6 +222,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     iceAttackBtn: 'Serangan Es',
     iceAttackAria: 'Serangan Es (R atau Q)',
     iceReadyLabel: 'SIAP',
+    shieldBtn: 'Pelindung',
+    shieldAria: 'Pelindung / Shield (K atau Shift)',
+    shieldActiveBadge: 'PELINDUNG',
     finalAttackBtn: 'Serangan Akhir',
     finalAttackAria: 'Serangan Akhir (F atau E)',
     debugPanelTitle: 'Uji Animasi & Wilayah',
@@ -211,7 +257,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameSubtitle:
       'Explore ancient sky-swept ruins, leap across floating islands, and gather sky relics toward the sacred altar.',
     startGame: 'START GAME',
-    controlsHint: 'A/D Move · W/Space Jump · S Crouch · J/Z Fire · R/Q Ice · Esc Pause',
+    controlsHint: 'A/D Move · W/Space Jump · S Crouch · J/Z Fire · K/Shift Shield · R/Q Ice · Esc Pause',
     createdBy: 'Created by',
     regionWord: 'Region',
     relicsLabel: 'Relics',
@@ -235,7 +281,27 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     resetProgressBtn: 'Reset Progress',
     bossPrefix: 'BOSS',
     bossGolemName: 'STONE GOLEM',
+    bossArchmageName: 'CRYSTAL ARCHMAGE',
     bossDefeatedLabel: 'DEFEATED',
+    magicStatusPrefix: 'Magic',
+    fireMagicShort: 'Fire',
+    iceMagicShort: 'Ice',
+    manaMagicShort: 'Mana',
+    magicLevelSummaryTitle: 'Magic & Mana Levels',
+    bonusLevelBadge: 'BONUS · MANA SANCTUARY',
+    bonusLevelHudHint: 'Safe Zone · Gather Crystals to the Altar',
+    bonusClearedTitle: (region) => `MANA SANCTUARY ${region} CLEARED!`,
+    bonusClearedDesc:
+      'Sacred temple mana surges into you. Choose 1 magic or mana power to permanently upgrade:',
+    upgradePromptChoose: 'Choose Magic / Mana Upgrade:',
+    upgradeAppliedBadge: 'UPGRADED!',
+    upgradeSelectFirstHint: 'Select one magic upgrade above to continue.',
+    fireUpgradeTitle: 'Fire Magic',
+    fireUpgradeDesc: 'Fireball damage +5 & faster projectile speed',
+    iceUpgradeTitle: 'Ice Magic',
+    iceUpgradeDesc: 'Ice Spike damage +4 & shorter cooldown',
+    manaUpgradeTitle: 'Mana Capacity',
+    manaUpgradeDesc: 'Max Energy +20 & stronger Mana Orb recovery',
     pausedTitle: 'Game Paused',
     pausedDesc: (region) =>
       `Region ${region} — Press Esc to resume or restart from the beginning.`,
@@ -267,6 +333,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     iceAttackBtn: 'Ice Attack',
     iceAttackAria: 'Ice Attack (R or Q)',
     iceReadyLabel: 'READY',
+    shieldBtn: 'Shield',
+    shieldAria: 'Protective Shield (K or Shift)',
+    shieldActiveBadge: 'SHIELD',
     finalAttackBtn: 'Final Attack',
     finalAttackAria: 'Final Attack (F or E)',
     debugPanelTitle: 'Sprite & Region Lab',

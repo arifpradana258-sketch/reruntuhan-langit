@@ -194,18 +194,62 @@ export interface LoadedGolemAssets {
   frames: HTMLCanvasElement[];
 }
 
+export type BossKind = 'stone_golem' | 'crystal_archmage';
+
+export interface MagicLevels {
+  fire: number;
+  ice: number;
+  mana: number;
+}
+
+export type MagicUpgradeKind = 'fire' | 'ice' | 'mana';
+
 export interface BossProjectileEntity {
   id: number;
-  kind: 'laser' | 'boulder';
+  kind: 'laser' | 'boulder' | 'arcane_orb' | 'sky_shard' | 'frost_wave';
   x: number;
   y: number;
   vx: number;
   vy: number;
   gravity: number;
   dir: 1 | -1;
+  age?: number;
+}
+
+export interface SkyWarningEntity {
+  id: number;
+  x: number;
+  targetY: number;
+  timer: number;
+  maxTimer: number;
+}
+
+export interface ManaOrbEntity {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  energyAmount: number;
+  age: number;
+}
+
+export interface ArchmageRenderState {
+  x: number;
+  y: number;
+  facing: 'right' | 'left';
+  anim: BossAnimName;
+  hp: number;
+  maxHp: number;
+  hurtFlashTimer: number;
+  chilledTimer: number;
+  teleportFlash: number;
+  castKind: 'arcane_orb' | 'sky_rain' | 'frost_nova' | null;
+  defeatTimer?: number;
 }
 
 export interface BossHudInfo {
+  kind: BossKind;
   hp: number;
   maxHp: number;
   defeated: boolean;
@@ -226,6 +270,7 @@ export interface SavedGameProgress {
   score: number;
   lang: 'id' | 'en';
   clearedLevels: ClearedLevelRecord[];
+  magicLevels?: MagicLevels;
 }
 
 export interface FinalAttackPhaseDef {
@@ -460,6 +505,7 @@ export interface Hazard {
   hp: number;
   maxHp: number;
   hurtFlashTimer?: number;
+  chilledTimer?: number;
   attackCooldown?: number;
   attackWindup?: number;
   attackAimDir?: 1 | -1;
@@ -521,9 +567,18 @@ export interface HudSnapshot {
   iceAttackActive: boolean;
   iceAttackCooldown: number;
   iceAttackMaxCooldown: number;
+  shieldAvailable: boolean;
+  shieldActive: boolean;
+  shieldRemaining: number;
+  shieldCooldown: number;
+  shieldMaxCooldown: number;
   finalAttackAvailable: boolean;
   finalAttackActive: boolean;
   attackLocked: boolean;
+  magicLevels: MagicLevels;
+  isBonusLevel: boolean;
+  pendingMagicUpgrade: boolean;
+  lastUpgradedMagic: MagicUpgradeKind | null;
 }
 
 export interface DebugSnapshot {

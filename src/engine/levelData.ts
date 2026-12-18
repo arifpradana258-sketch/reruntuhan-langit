@@ -1,5 +1,6 @@
 import type {
   BiomeId,
+  BossKind,
   Checkpoint,
   Collectible,
   FlowerPatch,
@@ -35,6 +36,15 @@ export function pickBiomeForLevel(loopNumber: number): BiomeId {
   return SCENIC_BIOMES[(posInCycle + cycle) % SCENIC_BIOMES.length];
 }
 
+export function isBonusLevelNumber(loopNumber: number): boolean {
+  return loopNumber >= 3 && loopNumber % 3 === 0 && loopNumber % 5 !== 0;
+}
+
+export function pickBossKindForLevel(loopNumber: number): BossKind {
+  const bossTier = Math.max(1, Math.floor(loopNumber / 5));
+  return bossTier % 2 === 1 ? 'stone_golem' : 'crystal_archmage';
+}
+
 export interface LevelBlueprint {
   biome: BiomeId;
   platforms: Platform[];
@@ -51,6 +61,8 @@ export interface LevelBlueprint {
   layoutSeed?: number;
   signature?: string;
   isBossLevel?: boolean;
+  bossKind?: BossKind;
+  isBonusLevel?: boolean;
   arenaMinX?: number;
   arenaMaxX?: number;
   bossSpawnX?: number;
@@ -172,7 +184,8 @@ function parseRecentSignatures(recentSignatures: readonly string[]) {
   for (const sig of recentSignatures.slice(-4)) {
     const parts = sig.split('|');
     if (parts[0] === 'B') {
-      if (parts[1]) prevBossLayouts.add(parts[1]);
+      if (parts[2]) prevBossLayouts.add(parts[2]);
+      else if (parts[1]) prevBossLayouts.add(parts[1]);
       continue;
     }
     if (parts[0]) prevSpawnStyles.add(parts[0]);
@@ -243,9 +256,251 @@ function buildLevelWithSeed(
   ];
 
   // =========================================================================
-  // BOSS ARENA (every 5th level: 5, 10, 15, ...) — Now also varied per boss!
+  // BONUS LEVEL: KUIL MANA (Levels 3, 6, 9, 12, 18, ...) — Zero enemies!
+  // =========================================================================
+  if (isBonusLevelNumber(loopNumber)) {
+    const platforms: Platform[] = [];
+    const mainPath: Platform[] = [];
+    const collectibles: Collectible[] = [];
+    const props: WorldProp[] = [];
+    const flowers: FlowerPatch[] = [];
+    let colIdx = 1;
+    let platIdx = 1;
+
+    const addCrystal = (x: number, y: number, kind: 'crystal' | 'rune' = 'crystal') => {
+      collectibles.push({
+        id: `bc_${colIdx++}`,
+        x: Math.round(x),
+        y: Math.round(y),
+        kind,
+        collected: false,
+        bobOffset: Number((rng() * 3.14).toFixed(2)),
+      });
+    };
+
+    const spawnY = clampSurfaceY(GROUND_Y - randInt(rng, 0, 18));
+    const spawnW = randInt(rng, 440, 520);
+    const spawnGround: Platform = {
+      id: 'bonus_spawn',
+      x: 0,
+      y: spawnY,
+      w: spawnW,
+      h: 210,
+      kind: 'ground',
+    };
+    platforms.push(spawnGround);
+    mainPath.push(spawnGround);
+
+    props.push(
+      { x: 96, y: spawnY, kind: 'willow_tree', scale: 0.96 },
+      { x: spawnW - 110, y: spawnY, kind: 'ring_monolith', scale: 0.94 },
+    );
+    for (let x = 250; x <= spawnW - 60; x += 58) {
+      addCrystal(x, spawnY - 40, x > spawnW - 120 ? 'rune' : 'crystal');
+    }
+    const flowerColors: Array<'white' | 'blue' | 'gold'> = ['blue', 'gold', 'white'];
+    for (let fx = 60; fx < spawnW - 30; fx += randInt(rng, 68, 105)) {
+      flowers.push({ x: fx, y: spawnY, color: pick(rng, flowerColors) });
+    }
+
+    let cursorX = spawnW;
+    let lastY = spawnY;
+    const bonusSegments = randInt(rng, 5, 6);
+
+    for (let s = 0; s < bonusSegments; s++) {
+      const style = s % 3;
+      if (style === 0) {
+        // Ascending crystal sky bridge (3 floating islands with rich arcs)
+        const steps = 3;
+        for (let k = 0; k < steps; k++) {
+          const gap = randInt(rng, 56, 84);
+          const lift = k === 0 ? randInt(rng, 38, 62) : randInt(rng, 34, 54);
+          lastY = clampSurfaceY(Math.max(250, lastY - lift));
+          const pw = randInt(rng, 145, 195);
+          const px = cursorX + gap;
+          const plat: Platform = {
+            id: `bfl_${platIdx++}`,
+            x: px,
+            y: lastY,
+            w: pw,
+            h: 32,
+            kind: 'floating',
+            oneWay: true,
+          };
+          platforms.push(plat);
+          mainPath.push(plat);
+          addCrystal(px + pw * 0.28, lastY - 38, 'crystal');
+          addCrystal(px + pw * 0.5, lastY - 52, k === steps - 1 ? 'rune' : 'crystal');
+          addCrystal(px + pw * 0.72, lastY - 38, 'crystal');
+          if (k === 1) {
+            props.push({ x: px + Math.round(pw * 0.5), y: lastY, kind: 'rune_pillar', scale: 0.85 });
+          }
+          cursorX = px + pw;
+        }
+      } else if (style === 1) {
+        // Temple garden terrace with stair climb & dual crystal tiers
+        const gap = randInt(rng, 54, 86);
+        const surfY = clampSurfaceY(Math.min(448, Math.max(365, lastY + randInt(rng, 45, 95))));
+        const gw = randInt(rng, 440, 540);
+        const gx = cursorX + gap;
+        const groundPlat: Platform = {
+          id: `bg_${platIdx++}`,
+          x: gx,
+          y: surfY,
+          w: gw,
+          h: 210,
+          kind: 'ground',
+        };
+        platforms.push(groundPlat);
+        mainPath.push(groundPlat);
+
+        const stW = 128;
+        const stH = 74;
+        const stX = gx + randInt(rng, 85, 135);
+        const stPlat: Platform = {
+          id: `bst_${platIdx++}`,
+          x: stX,
+          y: surfY - stH,
+          w: stW,
+          h: stH,
+          kind: 'stairs',
+          oneWay: true,
+          stairDir: 'up',
+        };
+        platforms.push(stPlat);
+
+        const upW = 190;
+        const upX = stX + stW + 18;
+        const upY = clampSurfaceY(surfY - 148);
+        platforms.push({
+          id: `bfl_${platIdx++}`,
+          x: upX,
+          y: upY,
+          w: upW,
+          h: 32,
+          kind: 'floating',
+          oneWay: true,
+        });
+        addCrystal(stX + stW * 0.5, stPlat.y - 26, 'crystal');
+        addCrystal(upX + upW * 0.3, upY - 40, 'crystal');
+        addCrystal(upX + upW * 0.5, upY - 44, 'rune');
+        addCrystal(upX + upW * 0.7, upY - 40, 'crystal');
+        for (let cx = gx + 60; cx <= gx + gw - 50; cx += 72) {
+          addCrystal(cx, surfY - 36, 'crystal');
+        }
+        props.push({ x: gx + gw - 85, y: surfY, kind: pick(rng, ['stone_statue', 'willow_tree']), scale: 0.9 });
+        for (let fx = gx + 28; fx < gx + gw - 28; fx += 76) {
+          flowers.push({ x: fx, y: surfY, color: pick(rng, flowerColors) });
+        }
+        cursorX = gx + gw;
+        lastY = surfY;
+      } else {
+        // Cascading floating shrine platforms
+        for (let k = 0; k < 2; k++) {
+          const gap = randInt(rng, 58, 86);
+          lastY = clampSurfaceY(Math.max(295, Math.min(430, lastY + (k === 0 ? -42 : 28))));
+          const pw = randInt(rng, 175, 225);
+          const px = cursorX + gap;
+          const plat: Platform = {
+            id: `bfl_${platIdx++}`,
+            x: px,
+            y: lastY,
+            w: pw,
+            h: 32,
+            kind: 'floating',
+            oneWay: true,
+          };
+          platforms.push(plat);
+          mainPath.push(plat);
+          addCrystal(px + pw * 0.3, lastY - 38, 'crystal');
+          addCrystal(px + pw * 0.7, lastY - 38, k === 1 ? 'rune' : 'crystal');
+          props.push({ x: px + Math.round(pw * 0.5), y: lastY, kind: 'ring_monolith', scale: 0.8 });
+          cursorX = px + pw;
+        }
+      }
+    }
+
+    const sanctuaryX = cursorX + 74;
+    const sanctuaryY = clampSurfaceY(Math.max(300, Math.min(420, lastY - 12)));
+    const sanctuaryW = 460;
+    const sanctuaryPlat: Platform = {
+      id: 'bonus_sanctuary',
+      x: sanctuaryX,
+      y: sanctuaryY,
+      w: sanctuaryW,
+      h: 240,
+      kind: 'sanctuary',
+      oneWay: false,
+    };
+    platforms.push(sanctuaryPlat);
+    mainPath.push(sanctuaryPlat);
+
+    // Reachability safety pass for Bonus Sanctuary
+    for (let i = 0; i < mainPath.length - 1; i++) {
+      const prev = mainPath[i];
+      const curr = mainPath[i + 1];
+      const prevExitY = getPlatformExitY(prev);
+      const currEntryY = getPlatformEntryY(curr);
+      const gapX = curr.x - (prev.x + prev.w);
+      const climb = prevExitY - currEntryY;
+      if (gapX > MAX_GAP_CLIMB || climb > MAX_JUMP_CLIMB) {
+        const bridgeX = prev.x + prev.w + Math.max(12, Math.round((gapX - 96) * 0.5));
+        const bridgeY = clampSurfaceY((prevExitY + currEntryY) * 0.5);
+        platforms.push({
+          id: `bbridge_${platIdx++}`,
+          x: bridgeX,
+          y: bridgeY,
+          w: 96,
+          h: 30,
+          kind: 'floating',
+          oneWay: true,
+        });
+      }
+    }
+
+    const goalX = sanctuaryX + Math.round(sanctuaryW * 0.56);
+    const goalY = sanctuaryY;
+    addCrystal(sanctuaryX + 86, sanctuaryY - 40, 'rune');
+    addCrystal(sanctuaryX + 148, sanctuaryY - 48, 'rune');
+    props.push(
+      { x: sanctuaryX + 96, y: sanctuaryY, kind: 'rune_pillar', scale: 0.92 },
+      { x: goalX, y: goalY, kind: 'sanctuary_altar', scale: 1.12 },
+    );
+    for (let fx = sanctuaryX + 26; fx < sanctuaryX + sanctuaryW - 26; fx += 64) {
+      flowers.push({ x: fx, y: goalY, color: fx % 128 === 0 ? 'gold' : 'blue' });
+    }
+
+    return {
+      biome: 'twilight_mist',
+      platforms,
+      collectibles,
+      hazards: [],
+      checkpoints: [
+        {
+          id: 'b_cp1',
+          x: Math.round(sanctuaryX * 0.48),
+          y: platforms.find((p) => p.kind === 'ground' && p.x > sanctuaryX * 0.3)?.y ?? spawnY,
+          activated: false,
+        },
+      ].filter((cp) => platforms.some((p) => cp.x >= p.x && cp.x <= p.x + p.w && Math.abs(p.y - cp.y) < 4)),
+      props,
+      flowers,
+      goalX,
+      goalY,
+      spawnX: SAFE_SPAWN_X,
+      spawnY,
+      worldWidth: sanctuaryX + sanctuaryW + 140,
+      layoutSeed: seed,
+      signature: `BONUS|${loopNumber}`,
+      isBonusLevel: true,
+    };
+  }
+
+  // =========================================================================
+  // BOSS ARENA (every 5th level: 5, 10, 15, ...) — Alternates Stone Golem & Crystal Archmage!
   // =========================================================================
   if (loopNumber % 5 === 0) {
+    const bossKind = pickBossKindForLevel(loopNumber);
     const bossLayoutCandidates = ALL_BOSS_LAYOUTS.filter((l) => !history.prevBossLayouts.has(l));
     const bossLayout = pick(
       rng,
@@ -384,8 +639,9 @@ function buildLevelWithSeed(
       spawnY: groundY,
       worldWidth: arenaW,
       layoutSeed: seed,
-      signature: `B|${bossLayout}`,
+      signature: `B|${bossKind}|${bossLayout}`,
       isBossLevel: true,
+      bossKind,
       arenaMinX: 180,
       arenaMaxX: arenaW - 140,
       bossSpawnX,

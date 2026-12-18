@@ -1,8 +1,28 @@
 import { getSavedLanguage, saveLanguage, type Language } from '../i18n/translations';
-import type { ClearedLevelRecord, SavedGameProgress } from '../types/game';
+import type { ClearedLevelRecord, MagicLevels, SavedGameProgress } from '../types/game';
 
 export const GAME_PROGRESS_STORAGE_KEY = 'reruntuhan_langit_progress';
 export const CLEARED_LEVELS_STORAGE_KEY = 'reruntuhan_langit_cleared_levels';
+
+export const DEFAULT_MAGIC_LEVELS: MagicLevels = {
+  fire: 1,
+  ice: 1,
+  mana: 1,
+};
+
+export function normalizeMagicLevels(raw: unknown): MagicLevels {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_MAGIC_LEVELS };
+  }
+  const obj = raw as Record<string, unknown>;
+  const safeLv = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+  return {
+    fire: safeLv(obj.fire),
+    ice: safeLv(obj.ice),
+    mana: safeLv(obj.mana),
+  };
+}
 
 function isValidRecord(item: unknown): item is ClearedLevelRecord {
   if (!item || typeof item !== 'object') return false;
@@ -70,6 +90,7 @@ function createDefaultProgress(lang: Language): SavedGameProgress {
     score: 0,
     lang,
     clearedLevels: [],
+    magicLevels: { ...DEFAULT_MAGIC_LEVELS },
   };
 }
 
@@ -112,6 +133,7 @@ export function getSavedProgress(): LoadedProgressResult {
             score: 0,
             lang: fallbackLang,
             clearedLevels: legacyCleared,
+            magicLevels: { ...DEFAULT_MAGIC_LEVELS },
           },
           hasSavedRun: nextLevel > 1,
         };
@@ -144,8 +166,16 @@ export function getSavedProgress(): LoadedProgressResult {
         : 0;
     const lang: Language = obj.lang === 'en' ? 'en' : obj.lang === 'id' ? 'id' : fallbackLang;
     const clearedLevels = normalizeRecords(obj.clearedLevels);
+    const magicLevels = normalizeMagicLevels(obj.magicLevels);
 
-    const hasSavedRun = currentLevel > 1 || highestLevel > 1 || score > 0 || clearedLevels.length > 0;
+    const hasSavedRun =
+      currentLevel > 1 ||
+      highestLevel > 1 ||
+      score > 0 ||
+      clearedLevels.length > 0 ||
+      magicLevels.fire > 1 ||
+      magicLevels.ice > 1 ||
+      magicLevels.mana > 1;
     return {
       progress: {
         currentLevel,
@@ -153,6 +183,7 @@ export function getSavedProgress(): LoadedProgressResult {
         score,
         lang,
         clearedLevels,
+        magicLevels,
       },
       hasSavedRun,
     };
@@ -168,6 +199,7 @@ export function getClearedLevels(): ClearedLevelRecord[] {
 export function saveClearedLevel(
   record: ClearedLevelRecord,
   lang: Language = getSavedLanguage(),
+  magicLevels?: MagicLevels,
 ): SavedGameProgress {
   const { progress } = getSavedProgress();
   const nextCleared = [...progress.clearedLevels];
@@ -194,8 +226,23 @@ export function saveClearedLevel(
     score: Math.max(0, Math.floor(record.score)),
     lang,
     clearedLevels: nextCleared.sort((a, b) => a.level - b.level),
+    magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
   };
 
+  writeProgress(updated);
+  return updated;
+}
+
+export function saveMagicLevels(
+  magicLevels: MagicLevels,
+  lang: Language = getSavedLanguage(),
+): SavedGameProgress {
+  const { progress } = getSavedProgress();
+  const updated: SavedGameProgress = {
+    ...progress,
+    lang,
+    magicLevels: normalizeMagicLevels(magicLevels),
+  };
   writeProgress(updated);
   return updated;
 }
@@ -204,6 +251,7 @@ export function saveActiveLevelState(
   currentLevel: number,
   score: number,
   lang: Language,
+  magicLevels?: MagicLevels,
 ): SavedGameProgress {
   const safeLevel = Math.max(1, Math.floor(currentLevel));
   const safeScore = Math.max(0, Math.floor(score));
@@ -214,6 +262,7 @@ export function saveActiveLevelState(
     score: safeScore,
     lang,
     clearedLevels: progress.clearedLevels,
+    magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
   };
   writeProgress(updated);
   return updated;

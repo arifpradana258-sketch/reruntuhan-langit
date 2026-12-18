@@ -84,6 +84,11 @@ export function PixelHud({
           <span className="font-mono-tabular text-[11px] sm:text-xs font-bold text-[#fff8e1] drop-shadow-[0_2px_0_#181c26] whitespace-nowrap">
             {hud.energy}/{hud.maxEnergy}
           </span>
+          {hud.shieldActive ? (
+            <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#5eead4] drop-shadow-[0_2px_0_#181c26] whitespace-nowrap">
+              · {t.shieldActiveBadge} {hud.shieldRemaining.toFixed(1)}s
+            </span>
+          ) : null}
         </div>
 
         {/* Clean unboxed telemetry line */}
@@ -115,6 +120,34 @@ export function PixelHud({
           <span>
             {mins}:{secs}
           </span>
+        </div>
+
+        {/* Magic & Mana Level status text */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-0.5 font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)] whitespace-nowrap">
+          <span className="text-[#d8b4fe]">{t.magicStatusPrefix}:</span>
+          <span className="text-[#fb923c]">
+            {t.fireMagicShort} Lv.{hud.magicLevels.fire}
+          </span>
+          <span aria-hidden="true" className="text-[#9cc0e3]">
+            ·
+          </span>
+          <span className="text-[#7dd3fc]">
+            {t.iceMagicShort} Lv.{hud.magicLevels.ice}
+          </span>
+          <span aria-hidden="true" className="text-[#9cc0e3]">
+            ·
+          </span>
+          <span className="text-[#ffd866]">
+            {t.manaMagicShort} Lv.{hud.magicLevels.mana}
+          </span>
+          {hud.isBonusLevel ? (
+            <>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span className="text-[#82e25c]">{t.bonusLevelBadge}</span>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -195,15 +228,23 @@ export function PixelHud({
 
       {/* Centered Boss HP Bar for every 5th level */}
       {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (
-        <div className="pointer-events-none fixed inset-x-0 top-[62px] sm:top-14 z-10 flex justify-center px-3">
+        <div className="pointer-events-none fixed inset-x-0 top-[84px] sm:top-[72px] z-10 flex justify-center px-3">
           <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/90 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
             <div className="mb-1 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <span className="bg-[#c94324] px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1]">
+                <span
+                  className={`px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1] ${
+                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#7c3aed]' : 'bg-[#c94324]'
+                  }`}
+                >
                   {t.bossPrefix}
                 </span>
-                <span className="font-pixel text-[9px] sm:text-[10px] tracking-wider text-[#ffd866]">
-                  {t.bossGolemName}
+                <span
+                  className={`font-pixel text-[9px] sm:text-[10px] tracking-wider ${
+                    hud.boss.kind === 'crystal_archmage' ? 'text-[#e9d5ff]' : 'text-[#ffd866]'
+                  }`}
+                >
+                  {hud.boss.kind === 'crystal_archmage' ? t.bossArchmageName : t.bossGolemName}
                 </span>
               </div>
               <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
@@ -214,13 +255,23 @@ export function PixelHud({
             </div>
             <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
               <div
-                className="relative h-full bg-[#dc2626] transition-[width] duration-150"
+                className={`relative h-full transition-[width] duration-150 ${
+                  hud.boss.kind === 'crystal_archmage' ? 'bg-[#9333ea]' : 'bg-[#dc2626]'
+                }`}
                 style={{
                   width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
                 }}
               >
-                <div className="h-[2px] w-full bg-[#fca5a5]" />
-                <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#7f1d1d]" />
+                <div
+                  className={`h-[2px] w-full ${
+                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#e9d5ff]' : 'bg-[#fca5a5]'
+                  }`}
+                />
+                <div
+                  className={`absolute inset-x-0 bottom-0 h-[2px] ${
+                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#4c1d95]' : 'bg-[#7f1d1d]'
+                  }`}
+                />
               </div>
               {/* Pixel bar notches */}
               <div className="pointer-events-none absolute inset-0 flex justify-evenly">

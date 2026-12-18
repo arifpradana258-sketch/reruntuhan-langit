@@ -1,10 +1,14 @@
 import type {
+  ArchmageRenderState,
   BiomeId,
+  BossProjectileEntity,
   Collectible,
   EnemyProjectileEntity,
   FlowerPatch,
   Hazard,
+  ManaOrbEntity,
   Platform,
+  SkyWarningEntity,
   WorldProp,
 } from '../types/game';
 
@@ -1233,6 +1237,17 @@ export function drawHazard(
     ctx.fillRect(sx + 6, sy - 1, 3, 3);
   }
 
+  // Chilled frost overlay when hit by Ice Attack (primes Fire+Ice Shatter combo!)
+  if ((h.chilledTimer ?? 0) > 0) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.fillRect(sx - 18, sy - 18, 36, 36);
+    const sparkle = Math.floor(time * 10) % 2 === 0;
+    ctx.fillStyle = sparkle ? '#e0f2fe' : '#38bdf8';
+    ctx.fillRect(sx - 17, sy - 12, 4, 4);
+    ctx.fillRect(sx + 13, sy - 6, 4, 4);
+    ctx.fillRect(sx - 8, sy + 11, 4, 4);
+  }
+
   // Attack telegraph indicator when enemy is charging an attack
   if ((h.attackWindup ?? 0) > 0) {
     const pulse = Math.floor(time * 24) % 2 === 0;
@@ -1263,8 +1278,285 @@ export function drawHazard(
     ctx.fillRect(barX, barY, barW, barH);
     ctx.fillStyle = '#374151';
     ctx.fillRect(barX + 1, barY + 1, barW - 2, barH - 2);
-    ctx.fillStyle = h.kind === 'frost_knight' ? '#38bdf8' : '#fbbf24';
+    ctx.fillStyle = (h.chilledTimer ?? 0) > 0 ? '#7dd3fc' : h.kind === 'frost_knight' ? '#38bdf8' : '#fbbf24';
     ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+  }
+}
+
+export function drawManaOrb(
+  ctx: CanvasRenderingContext2D,
+  orb: ManaOrbEntity,
+  camX: number,
+  time: number,
+) {
+  const sx = Math.round(orb.x - camX);
+  const bob = Math.round(Math.sin(time * 6 + orb.id) * 3);
+  const sy = Math.round(orb.y + bob);
+  const pulse = Math.floor(time * 12) % 2 === 0;
+
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+  ctx.fillRect(sx - 12, sy - 12, 24, 24);
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(sx - 7, sy - 9, 14, 18);
+  ctx.fillRect(sx - 9, sy - 7, 18, 14);
+  ctx.fillStyle = pulse ? '#a5f3fc' : '#67e8f9';
+  ctx.fillRect(sx - 5, sy - 5, 10, 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(sx - 2, sy - 3, 4, 4);
+  ctx.fillStyle = '#ffd866';
+  ctx.fillRect(sx - 1, sy + 2, 2, 2);
+}
+
+export function drawSkyWarning(
+  ctx: CanvasRenderingContext2D,
+  warn: SkyWarningEntity,
+  camX: number,
+  time: number,
+) {
+  const sx = Math.round(warn.x - camX);
+  const ty = Math.round(warn.targetY);
+  const urgent = warn.timer < 0.24 && Math.floor(time * 28) % 2 === 0;
+  ctx.fillStyle = urgent ? 'rgba(244, 114, 182, 0.34)' : 'rgba(56, 189, 248, 0.22)';
+  ctx.fillRect(sx - 12, 0, 24, ty);
+  ctx.fillStyle = urgent ? '#f472b6' : '#38bdf8';
+  ctx.fillRect(sx - 2, 0, 4, ty);
+  // Ground impact reticle
+  ctx.fillStyle = urgent ? '#ffffff' : '#a5f3fc';
+  ctx.fillRect(sx - 14, ty - 4, 28, 4);
+  ctx.fillRect(sx - 8, ty - 8, 16, 4);
+}
+
+export function drawCrystalArchmageBoss(
+  ctx: CanvasRenderingContext2D,
+  boss: ArchmageRenderState,
+  camX: number,
+  groundY: number,
+  time: number,
+) {
+  const isDefeat = boss.anim === 'defeat';
+  const defeatT = isDefeat ? (boss.defeatTimer ?? 0) : 0;
+  const shattered = isDefeat && defeatT >= 0.85;
+
+  const baseSx = Math.round(boss.x - camX);
+  const shakeX =
+    isDefeat && !shattered
+      ? Math.round(Math.sin(defeatT * 68) * (2 + Math.min(6, defeatT * 7)))
+      : 0;
+  const sx = baseSx + shakeX;
+  const hover = isDefeat ? 0 : Math.round(Math.sin(time * 3.2) * 7);
+  const sy = Math.round(boss.y + hover);
+  const overloadFlash = isDefeat && !shattered && Math.floor(defeatT * 26) % 2 === 0;
+  const flashing =
+    overloadFlash || (boss.hurtFlashTimer > 0 && Math.floor(time * 30) % 2 === 0);
+  const chilled = boss.chilledTimer > 0;
+  const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+
+  // Ground shadow directly beneath Archmage
+  if (!shattered) {
+    ctx.fillStyle = isDefeat ? 'rgba(18, 28, 22, 0.2)' : 'rgba(18, 24, 38, 0.38)';
+    ctx.fillRect(sx - 34, Math.round(groundY) - 4, 68, 7);
+  }
+
+  // Post-detonation pixel shatter shockwave & flying crystal fragments
+  if (shattered) {
+    const p = Math.min(1, (defeatT - 0.85) / 0.65);
+    const cy = sy - 64;
+    const alpha = Math.max(0, 1 - p);
+
+    ctx.save();
+    // Bright initial core flash
+    if (p < 0.35) {
+      const flashR = Math.round((1 - p / 0.35) * 48 + 16);
+      ctx.globalAlpha = (1 - p / 0.35) * 0.9;
+      ctx.fillStyle = p < 0.15 ? '#ffffff' : '#fef08a';
+      ctx.fillRect(baseSx - flashR, cy - flashR, flashR * 2, flashR * 2);
+    }
+
+    // Expanding square-pixel arcane shockwave rings
+    const outerR = Math.round(28 + p * 118);
+    const innerR = Math.round(16 + p * 82);
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(baseSx - outerR, cy - outerR, outerR * 2, outerR * 2);
+
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(baseSx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+    // 12 Radiating broken crystal shards spinning outward
+    for (let s = 0; s < 12; s++) {
+      const ang = (s * Math.PI * 2) / 12 + 0.22;
+      const dist = 18 + p * (95 + (s % 3) * 34);
+      const fx = Math.round(baseSx + Math.cos(ang) * dist);
+      const fy = Math.round(cy + Math.sin(ang) * dist + p * p * 34);
+      const sz = Math.max(3, Math.round((1 - p * 0.6) * (s % 2 === 0 ? 10 : 7)));
+      ctx.globalAlpha = Math.max(0, 1 - p * 0.9);
+      ctx.fillStyle = s % 3 === 0 ? '#67e8f9' : s % 3 === 1 ? '#f472b6' : '#fef08a';
+      ctx.fillRect(fx - Math.floor(sz / 2), fy - Math.floor(sz / 2), sz, sz);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(fx - 1, fy - 1, 3, 3);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (boss.teleportFlash > 0) {
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.45)';
+    ctx.fillRect(sx - 44, sy - 118, 88, 120);
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (dir === -1) {
+    ctx.scale(-1, 1);
+  }
+
+  // Mystic floating aura (intensifies brightly when about to shatter)
+  const auraColor = isDefeat
+    ? 'rgba(244, 114, 182, 0.42)'
+    : boss.castKind === 'sky_rain'
+      ? 'rgba(232, 121, 249, 0.28)'
+      : boss.castKind === 'frost_nova'
+        ? 'rgba(56, 189, 248, 0.3)'
+        : 'rgba(129, 140, 248, 0.24)';
+  ctx.fillStyle = auraColor;
+  ctx.fillRect(-44, -112, 88, 108);
+
+  // Flowing astral cloak / lower robes (bottom up to waist)
+  const robeDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#1e1b4b';
+  const robeMid = flashing ? '#e0e7ff' : chilled ? '#0e7490' : '#3730a3';
+  const robeLight = flashing ? '#ffffff' : chilled ? '#38bdf8' : '#6366f1';
+  const trimGold = flashing ? '#fef3c7' : '#f59e0b';
+
+  ctx.fillStyle = robeDark;
+  ctx.fillRect(-26, -54, 52, 46);
+  ctx.fillRect(-32, -32, 64, 24);
+  ctx.fillStyle = robeMid;
+  ctx.fillRect(-22, -52, 44, 42);
+  ctx.fillRect(-28, -28, 56, 18);
+  ctx.fillStyle = robeLight;
+  ctx.fillRect(-10, -50, 20, 40);
+  // Jagged floating cloak hem
+  if (!isDefeat) {
+    const hemWave = Math.round(Math.sin(time * 7) * 3);
+    ctx.fillStyle = robeDark;
+    ctx.fillRect(-30, -10 + hemWave, 14, 10);
+    ctx.fillRect(-8, -8 - hemWave, 16, 12);
+    ctx.fillRect(16, -10 + hemWave, 14, 10);
+  }
+
+  // Shoulder pauldrons & arcane collar
+  ctx.fillStyle = robeDark;
+  ctx.fillRect(-34, -76, 68, 24);
+  ctx.fillStyle = robeMid;
+  ctx.fillRect(-30, -74, 60, 20);
+  ctx.fillStyle = trimGold;
+  ctx.fillRect(-32, -76, 14, 6);
+  ctx.fillRect(18, -76, 14, 6);
+  ctx.fillRect(-14, -70, 28, 6);
+
+  // Hooded head & floating crystal crown
+  ctx.fillStyle = robeDark;
+  ctx.fillRect(-18, -104, 36, 30);
+  ctx.fillStyle = robeMid;
+  ctx.fillRect(-14, -100, 28, 24);
+  // Arcane void face & luminous cyan eyes
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-10, -94, 22, 16);
+  ctx.fillStyle = isDefeat ? '#f472b6' : '#67e8f9';
+  ctx.fillRect(-6, -89, 6, 5);
+  ctx.fillRect(4, -89, 6, 5);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(-4, -88, 2, 3);
+  ctx.fillRect(6, -88, 2, 3);
+
+  // Floating Crystal Crown
+  ctx.fillStyle = trimGold;
+  ctx.fillRect(-16, -110, 32, 6);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-14, -120, 6, 10);
+  ctx.fillRect(-4, -126, 8, 16);
+  ctx.fillRect(8, -120, 6, 10);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(-2, -123, 4, 10);
+
+  // Floating Runic Staff on forward hand
+  const castLift = boss.castKind ? -12 : 0;
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(24, -92 + castLift, 6, 76);
+  ctx.fillStyle = trimGold;
+  ctx.fillRect(20, -102 + castLift, 14, 12);
+  ctx.fillStyle = boss.castKind === 'sky_rain' ? '#f472b6' : '#67e8f9';
+  ctx.fillRect(22, -110 + castLift, 10, 12);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(25, -107 + castLift, 4, 6);
+
+  // Fracture / glowing energy cracks when about to explode
+  if (isDefeat) {
+    const crackGrow = Math.min(1, defeatT / 0.85);
+    ctx.fillStyle = overloadFlash ? '#ffffff' : '#67e8f9';
+    ctx.fillRect(-4, -72, 8, Math.round(28 + crackGrow * 26));
+    ctx.fillRect(-18, -62, Math.round(16 + crackGrow * 16), 4);
+    ctx.fillStyle = '#f472b6';
+    ctx.fillRect(4, -52, Math.round(12 + crackGrow * 14), 4);
+    ctx.fillRect(-8, -98, 4, 16);
+  }
+
+  // 3 Orbiting Crystal Shards (spiral outward during defeat overload)
+  const orbitRadius = isDefeat ? 42 + defeatT * 34 : 42;
+  const orbitSpeed = isDefeat ? 8.5 : 3.2;
+  for (let c = 0; c < 3; c++) {
+    const ang = time * orbitSpeed + (c * Math.PI * 2) / 3;
+    const ox = Math.round(Math.cos(ang) * orbitRadius);
+    const oy = Math.round(-68 + Math.sin(ang * 1.4) * 14);
+    ctx.fillStyle = c === 1 ? '#f472b6' : '#38bdf8';
+    ctx.fillRect(ox - 4, oy - 7, 8, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ox - 2, oy - 4, 4, 6);
+  }
+
+  ctx.restore();
+}
+
+export function drawArchmageProjectile(
+  ctx: CanvasRenderingContext2D,
+  proj: BossProjectileEntity,
+  camX: number,
+  time: number,
+) {
+  const sx = Math.round(proj.x - camX);
+  const sy = Math.round(proj.y);
+  const flash = Math.floor(time * 20) % 2 === 0;
+
+  if (proj.kind === 'sky_shard') {
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.32)';
+    ctx.fillRect(sx - 10, sy - 20, 20, 38);
+    ctx.fillStyle = '#a21caf';
+    ctx.fillRect(sx - 7, sy - 16, 14, 28);
+    ctx.fillStyle = '#f472b6';
+    ctx.fillRect(sx - 5, sy - 14, 10, 24);
+    ctx.fillStyle = '#fdf4ff';
+    ctx.fillRect(sx - 2, sy - 8, 4, 14);
+  } else if (proj.kind === 'frost_wave') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.fillRect(sx - 16, sy - 24, 32, 48);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(sx - 11, sy - 20, 22, 40);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(sx - 7, sy - 16, 14, 32);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(sx - 3 + proj.dir * 3, sy - 12, 6, 24);
+  } else {
+    // 'arcane_orb'
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.34)';
+    ctx.fillRect(sx - 14, sy - 14, 28, 28);
+    ctx.fillStyle = '#6d28d9';
+    ctx.fillRect(sx - 10, sy - 10, 20, 20);
+    ctx.fillStyle = flash ? '#67e8f9' : '#c084fc';
+    ctx.fillRect(sx - 7, sy - 7, 14, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 3, sy - 3, 6, 6);
   }
 }
 

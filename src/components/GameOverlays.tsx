@@ -1,6 +1,7 @@
+import { Flame, Snowflake, Sparkles } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
-import type { GameState, HudSnapshot } from '../types/game';
+import type { GameState, HudSnapshot, MagicUpgradeKind } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
 
 interface GameOverlaysProps {
@@ -19,6 +20,7 @@ interface GameOverlaysProps {
   onRetryLevel: () => void;
   onResetProgress: () => void;
   onOpenLevelSelect: () => void;
+  onUpgradeMagic: (kind: MagicUpgradeKind) => void;
 }
 
 function PixelCreatorLogoCanvas({ logo }: { logo: HTMLCanvasElement | null }) {
@@ -84,6 +86,7 @@ export function GameOverlays({
   onRetryLevel,
   onResetProgress,
   onOpenLevelSelect,
+  onUpgradeMagic,
 }: GameOverlaysProps) {
   if (gameState === 'PLAYING') return null;
 
@@ -182,8 +185,14 @@ export function GameOverlays({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0f141f]/70 p-4">
-      <div className="pixel-panel w-full max-w-sm sm:max-w-md p-6 text-center">
+    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#0f141f]/70 p-4">
+      <div
+        className={`pixel-panel w-full p-5 sm:p-6 text-center ${
+          gameState === 'LEVEL_COMPLETE' && hud.pendingMagicUpgrade
+            ? 'max-w-md sm:max-w-2xl'
+            : 'max-w-sm sm:max-w-md'
+        }`}
+      >
         {gameState === 'PAUSED' && (
           <>
             <h2 className="font-pixel text-xl text-[#ffd866]">{t.pausedTitle}</h2>
@@ -199,6 +208,22 @@ export function GameOverlays({
                 <div className="text-slate-400">{t.highestLabel}</div>
                 <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
                   {t.regionWord} {hud.highestLevel}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 border-t border-[#465066] pt-2.5">
+              <div className="font-pixel text-[10px] uppercase text-[#d8b4fe]">
+                {t.magicLevelSummaryTitle}
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5 font-mono-tabular text-xs font-bold">
+                <div className="bg-[#1b2232] py-1 text-[#fb923c]">
+                  {t.fireMagicShort} Lv.{hud.magicLevels.fire}
+                </div>
+                <div className="bg-[#1b2232] py-1 text-[#7dd3fc]">
+                  {t.iceMagicShort} Lv.{hud.magicLevels.ice}
+                </div>
+                <div className="bg-[#1b2232] py-1 text-[#ffd866]">
+                  {t.manaMagicShort} Lv.{hud.magicLevels.mana}
                 </div>
               </div>
             </div>
@@ -256,11 +281,17 @@ export function GameOverlays({
 
         {gameState === 'LEVEL_COMPLETE' && (
           <>
-            <h2 className="font-pixel text-xl text-[#82e25c]">
-              {t.regionClearedTitle(hud.loopCount)}
+            <h2
+              className={`font-pixel text-lg sm:text-xl ${
+                hud.isBonusLevel ? 'text-[#ffd866]' : 'text-[#82e25c]'
+              }`}
+            >
+              {hud.isBonusLevel
+                ? t.bonusClearedTitle(hud.loopCount)
+                : t.regionClearedTitle(hud.loopCount)}
             </h2>
-            <p className="mt-2 text-sm text-slate-300">
-              {t.regionClearedDesc}
+            <p className="mt-2 text-xs sm:text-sm text-slate-300">
+              {hud.isBonusLevel ? t.bonusClearedDesc : t.regionClearedDesc}
             </p>
             <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
               <div>
@@ -286,11 +317,144 @@ export function GameOverlays({
                 </div>
               </div>
             </div>
+
+            {hud.pendingMagicUpgrade ? (
+              <div className="mt-4 text-left">
+                <div className="mb-2 text-center font-pixel text-[11px] uppercase text-[#ffd866]">
+                  {t.upgradePromptChoose}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onUpgradeMagic('fire')}
+                    className="pixel-btn flex flex-col items-start gap-1.5 border-2 border-[#fb923c] bg-[#2a1c1a] p-3 text-left hover:bg-[#3b2521]"
+                  >
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5 font-pixel text-[10px] text-[#fb923c]">
+                        <Flame className="h-4 w-4 shrink-0" />
+                        {t.fireUpgradeTitle}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-bold text-[#fff8e1]">
+                      Lv.{hud.magicLevels.fire} → Lv.{hud.magicLevels.fire + 1}
+                    </span>
+                    <span className="text-[11px] leading-snug text-slate-300">
+                      {t.fireUpgradeDesc}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onUpgradeMagic('ice')}
+                    className="pixel-btn flex flex-col items-start gap-1.5 border-2 border-[#38bdf8] bg-[#162736] p-3 text-left hover:bg-[#1e354a]"
+                  >
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5 font-pixel text-[10px] text-[#7dd3fc]">
+                        <Snowflake className="h-4 w-4 shrink-0" />
+                        {t.iceUpgradeTitle}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-bold text-[#fff8e1]">
+                      Lv.{hud.magicLevels.ice} → Lv.{hud.magicLevels.ice + 1}
+                    </span>
+                    <span className="text-[11px] leading-snug text-slate-300">
+                      {t.iceUpgradeDesc}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onUpgradeMagic('mana')}
+                    className="pixel-btn flex flex-col items-start gap-1.5 border-2 border-[#facc15] bg-[#262417] p-3 text-left hover:bg-[#38341e]"
+                  >
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5 font-pixel text-[10px] text-[#ffd866]">
+                        <Sparkles className="h-4 w-4 shrink-0" />
+                        {t.manaUpgradeTitle}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-bold text-[#fff8e1]">
+                      Lv.{hud.magicLevels.mana} → Lv.{hud.magicLevels.mana + 1}
+                    </span>
+                    <span className="text-[11px] leading-snug text-slate-300">
+                      {t.manaUpgradeDesc}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 border-b border-[#465066] pb-3">
+                <div className="font-pixel text-[10px] uppercase text-[#d8b4fe]">
+                  {t.magicLevelSummaryTitle}
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2 font-mono-tabular text-xs">
+                  <div
+                    className={`border px-1.5 py-1.5 ${
+                      hud.lastUpgradedMagic === 'fire'
+                        ? 'border-[#fb923c] bg-[#3b2521]'
+                        : 'border-[#394256] bg-[#1b2232]'
+                    }`}
+                  >
+                    <div className="font-bold text-[#fb923c]">
+                      {t.fireMagicShort} Lv.{hud.magicLevels.fire}
+                    </div>
+                    {hud.lastUpgradedMagic === 'fire' ? (
+                      <div className="mt-0.5 font-pixel text-[8px] text-[#82e25c]">
+                        {t.upgradeAppliedBadge}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div
+                    className={`border px-1.5 py-1.5 ${
+                      hud.lastUpgradedMagic === 'ice'
+                        ? 'border-[#38bdf8] bg-[#1e354a]'
+                        : 'border-[#394256] bg-[#1b2232]'
+                    }`}
+                  >
+                    <div className="font-bold text-[#7dd3fc]">
+                      {t.iceMagicShort} Lv.{hud.magicLevels.ice}
+                    </div>
+                    {hud.lastUpgradedMagic === 'ice' ? (
+                      <div className="mt-0.5 font-pixel text-[8px] text-[#82e25c]">
+                        {t.upgradeAppliedBadge}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div
+                    className={`border px-1.5 py-1.5 ${
+                      hud.lastUpgradedMagic === 'mana'
+                        ? 'border-[#facc15] bg-[#38341e]'
+                        : 'border-[#394256] bg-[#1b2232]'
+                    }`}
+                  >
+                    <div className="font-bold text-[#ffd866]">
+                      {t.manaMagicShort} Lv.{hud.magicLevels.mana}
+                    </div>
+                    {hud.lastUpgradedMagic === 'mana' ? (
+                      <div className="mt-0.5 font-pixel text-[8px] text-[#82e25c]">
+                        {t.upgradeAppliedBadge}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="mt-5 flex flex-col gap-2.5">
+              {hud.pendingMagicUpgrade ? (
+                <p className="font-mono-tabular text-xs font-semibold text-[#ffd866]">
+                  {t.upgradeSelectFirstHint}
+                </p>
+              ) : null}
               <button
                 type="button"
+                disabled={hud.pendingMagicUpgrade}
                 onClick={onNextLevel}
-                className="pixel-btn w-full bg-[#3b8c50] py-3 font-pixel text-sm text-[#fff8e1] hover:bg-[#4aa360]"
+                className={`pixel-btn w-full py-3 font-pixel text-sm ${
+                  hud.pendingMagicUpgrade
+                    ? 'bg-[#334155] text-slate-400 opacity-60 cursor-not-allowed'
+                    : 'bg-[#3b8c50] text-[#fff8e1] hover:bg-[#4aa360]'
+                }`}
               >
                 {t.nextLevel}
               </button>

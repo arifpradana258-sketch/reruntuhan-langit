@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Flame, Snowflake } from 'lucide-react';
+import { Flame, Shield, Snowflake } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameOverlays } from './components/GameOverlays';
 import { LevelSelectModal } from './components/LevelSelectModal';
@@ -12,10 +12,12 @@ import { TouchControls } from './components/TouchControls';
 import { gameAudio } from './engine/audio';
 import { GameEngine } from './engine/GameEngine';
 import {
+  DEFAULT_MAGIC_LEVELS,
   getSavedProgress,
   resetSavedProgress,
   saveActiveLevelState,
   saveClearedLevel,
+  saveMagicLevels,
   updateLanguageInStorage,
 } from './engine/progressStorage';
 import { loadSpriteAssets } from './engine/spriteLoader';
@@ -23,7 +25,7 @@ import {
   TRANSLATIONS,
   type Language,
 } from './i18n/translations';
-import type { ClearedLevelRecord, GameState, HudSnapshot } from './types/game';
+import type { ClearedLevelRecord, GameState, HudSnapshot, MagicUpgradeKind } from './types/game';
 
 const INITIAL_HUD: HudSnapshot = {
   loopCount: 1,
@@ -42,9 +44,18 @@ const INITIAL_HUD: HudSnapshot = {
   iceAttackActive: false,
   iceAttackCooldown: 0,
   iceAttackMaxCooldown: 5.0,
+  shieldAvailable: true,
+  shieldActive: false,
+  shieldRemaining: 0,
+  shieldCooldown: 0,
+  shieldMaxCooldown: 7.5,
   finalAttackAvailable: false,
   finalAttackActive: false,
   attackLocked: false,
+  magicLevels: { ...DEFAULT_MAGIC_LEVELS },
+  isBonusLevel: false,
+  pendingMagicUpgrade: false,
+  lastUpgradedMagic: null,
 };
 
 export default function App() {
@@ -64,6 +75,7 @@ export default function App() {
     loopCount: initialLoaded.progress.currentLevel,
     highestLevel: initialLoaded.progress.highestLevel,
     score: initialLoaded.progress.score,
+    magicLevels: initialLoaded.progress.magicLevels ?? { ...DEFAULT_MAGIC_LEVELS },
   }));
   const [muted, setMuted] = useState(false);
   const [bgmMuted, setBgmMuted] = useState(() => {
@@ -82,6 +94,11 @@ export default function App() {
   );
   const [levelMenuOpen, setLevelMenuOpen] = useState(false);
   const levelMenuOpenRef = useRef(levelMenuOpen);
+  const pendingUpgradeRef = useRef(false);
+
+  useEffect(() => {
+    pendingUpgradeRef.current = hud.pendingMagicUpgrade;
+  }, [hud.pendingMagicUpgrade]);
 
   useEffect(() => {
     langRef.current = lang;
@@ -199,6 +216,11 @@ export default function App() {
               const updated = saveClearedLevel(record, langRef.current);
               setClearedLevels(updated.clearedLevels);
             },
+            onMagicUpgrade: (nextMagic) => {
+              if (nextMagic.fire > 1 || nextMagic.ice > 1 || nextMagic.mana > 1) {
+                saveMagicLevels(nextMagic, langRef.current);
+              }
+            },
           },
           bootProgress.hasSavedRun
             ? {
@@ -206,8 +228,11 @@ export default function App() {
                 initialHighestLevel: bootProgress.progress.highestLevel,
                 initialScore: bootProgress.progress.score,
                 initialState: 'PLAYING',
+                initialMagicLevels: bootProgress.progress.magicLevels,
               }
-            : undefined,
+            : {
+                initialMagicLevels: bootProgress.progress.magicLevels,
+              },
         );
         engineRef.current = engine;
         engine.start();
@@ -298,6 +323,14 @@ export default function App() {
         return;
       }
 
+      if ((e.code === 'KeyK' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && st === 'PLAYING') {
+        if (engine.canTriggerShield()) {
+          e.preventDefault();
+          engine.triggerShield();
+        }
+        return;
+      }
+
       if ((e.code === 'KeyF' || e.code === 'KeyE') && st === 'PLAYING') {
         if (engine.canTriggerFinalAttack()) {
           e.preventDefault();
@@ -309,6 +342,7 @@ export default function App() {
       if ((e.code === 'Enter' || e.code === 'Space') && st !== 'PLAYING' && st !== 'PAUSED') {
         e.preventDefault();
         if (st === 'LEVEL_COMPLETE') {
+          if (pendingUpgradeRef.current) return;
           engine.nextLevel();
         } else {
           engine.restartGame();
@@ -416,6 +450,11 @@ export default function App() {
     engineRef.current?.triggerIceAttack();
   }, []);
 
+  const handleTriggerShield = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.triggerShield();
+  }, []);
+
   const handleTriggerFinalAttack = useCallback(() => {
     gameAudio.unlock();
     engineRef.current?.triggerFinalAttack();
@@ -425,19 +464,24 @@ export default function App() {
     gameAudio.unlock();
     const engine = engineRef.current;
     if (!engine) return;
-    saveActiveLevelState(hud.loopCount + 1, hud.score, langRef.current);
+    saveActiveLevelState(hud.loopCount + 1, hud.score, langRef.current, hud.magicLevels);
     engine.nextLevel();
-  }, [hud.loopCount, hud.score]);
+  }, [hud.loopCount, hud.score, hud.magicLevels]);
 
   const handleSelectLevel = useCallback(
     (level: number) => {
       gameAudio.unlock();
       setLevelMenuOpen(false);
-      saveActiveLevelState(level, hud.score, langRef.current);
+      saveActiveLevelState(level, hud.score, langRef.current, hud.magicLevels);
       engineRef.current?.startAtLevel(level);
     },
-    [hud.score],
+    [hud.score, hud.magicLevels],
   );
+
+  const handleUpgradeMagic = useCallback((kind: MagicUpgradeKind) => {
+    gameAudio.unlock();
+    engineRef.current?.upgradeMagic(kind);
+  }, []);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#58a4e6]">
@@ -494,13 +538,50 @@ export default function App() {
             attackLocked={hud.attackLocked}
             onAction={handleTouchAction}
           />
-          <div className="pointer-events-none fixed right-4 bottom-[86px] sm:right-6 sm:bottom-28 z-25">
+          <div className="pointer-events-none fixed right-3 bottom-[86px] sm:right-6 sm:bottom-28 z-25 flex flex-col sm:flex-row items-end gap-2">
+            <button
+              type="button"
+              disabled={!hud.shieldAvailable}
+              aria-label={t.shieldAria}
+              onClick={handleTriggerShield}
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0fdfa] transition-opacity whitespace-nowrap shrink-0 ${
+                hud.shieldActive
+                  ? 'border-2 border-[#99f6e4] bg-[#0d9488] shadow-[0_3px_0_#115e59]'
+                  : hud.shieldAvailable
+                    ? 'border-2 border-[#5eead4] bg-[#0f766e] shadow-[0_3px_0_#134e4a] hover:bg-[#0d9488] active:translate-y-0.5'
+                    : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
+              }`}
+            >
+              {!hud.shieldActive && hud.shieldCooldown > 0 && hud.shieldMaxCooldown > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#2dd4bf]/25 transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, ((hud.shieldMaxCooldown - hud.shieldCooldown) / hud.shieldMaxCooldown) * 100))}%`,
+                  }}
+                />
+              ) : null}
+              <Shield className="relative h-4 w-4 text-[#ccfbf1]" />
+              <span className="relative font-pixel text-[9px] uppercase whitespace-nowrap shrink-0">
+                {t.shieldBtn}
+              </span>
+              {hud.shieldActive ? (
+                <span className="relative font-mono-tabular text-[10px] font-bold text-[#fef08a] whitespace-nowrap">
+                  {hud.shieldRemaining.toFixed(1)}s
+                </span>
+              ) : hud.shieldCooldown > 0 ? (
+                <span className="relative font-mono-tabular text-[10px] font-bold text-[#5eead4] whitespace-nowrap">
+                  {hud.shieldCooldown.toFixed(1)}s
+                </span>
+              ) : null}
+            </button>
+
             <button
               type="button"
               disabled={!hud.iceAttackAvailable}
               aria-label={t.iceAttackAria}
               onClick={handleTriggerIceAttack}
-              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0f9ff] transition-opacity ${
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0f9ff] transition-opacity whitespace-nowrap shrink-0 ${
                 hud.iceAttackAvailable
                   ? 'border-2 border-[#bae6fd] bg-[#0284c7] shadow-[0_3px_0_#0c4a6e] hover:bg-[#0ea5e9] active:translate-y-0.5'
                   : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
@@ -565,6 +646,47 @@ export default function App() {
           <div className="pointer-events-none fixed right-4 bottom-4 z-20 flex items-center gap-2.5">
             <button
               type="button"
+              disabled={!hud.shieldAvailable}
+              aria-label={t.shieldAria}
+              onClick={handleTriggerShield}
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-10 items-center gap-2 px-3.5 text-xs font-bold whitespace-nowrap shrink-0 transition-opacity ${
+                hud.shieldActive
+                  ? 'border-2 border-[#99f6e4] bg-[#0d9488] text-[#f0fdfa] shadow-[0_3px_0_#115e59]'
+                  : hud.shieldAvailable
+                    ? 'border-2 border-[#5eead4] bg-[#0f766e]/95 text-[#f0fdfa] shadow-[0_3px_0_#134e4a] hover:bg-[#0d9488] active:translate-y-0.5'
+                    : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
+              }`}
+            >
+              {!hud.shieldActive && hud.shieldCooldown > 0 && hud.shieldMaxCooldown > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#2dd4bf]/25 transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, ((hud.shieldMaxCooldown - hud.shieldCooldown) / hud.shieldMaxCooldown) * 100))}%`,
+                  }}
+                />
+              ) : null}
+              <Shield className="relative h-4 w-4 text-[#ccfbf1]" />
+              <span className="relative font-pixel text-[10px]">{t.shieldBtn}</span>
+              <span
+                className={`relative px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold ${
+                  hud.shieldActive
+                    ? 'bg-[#115e59] text-[#fef08a]'
+                    : hud.shieldCooldown > 0
+                      ? 'bg-[#0f172a]/70 text-[#5eead4]'
+                      : 'bg-[#134e4a]/80 text-[#ccfbf1]'
+                }`}
+              >
+                {hud.shieldActive
+                  ? `${hud.shieldRemaining.toFixed(1)}s`
+                  : hud.shieldCooldown > 0
+                    ? `${hud.shieldCooldown.toFixed(1)}s`
+                    : 'K / Shift'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               disabled={!hud.iceAttackAvailable}
               aria-label={t.iceAttackAria}
               onClick={handleTriggerIceAttack}
@@ -627,7 +749,14 @@ export default function App() {
           lang={lang}
           creatorLogo={creatorLogo}
           clearedLevelsCount={clearedLevels.length}
-          hasSavedProgress={clearedLevels.length > 0 || hud.highestLevel > 1 || hud.score > 0}
+          hasSavedProgress={
+            clearedLevels.length > 0 ||
+            hud.highestLevel > 1 ||
+            hud.score > 0 ||
+            hud.magicLevels.fire > 1 ||
+            hud.magicLevels.ice > 1 ||
+            hud.magicLevels.mana > 1
+          }
           bgmMuted={bgmMuted}
           onToggleBgm={handleToggleBgm}
           onChangeLang={handleChangeLang}
@@ -637,6 +766,7 @@ export default function App() {
           onRetryLevel={handleRetryLevel}
           onResetProgress={handleResetProgress}
           onOpenLevelSelect={() => setLevelMenuOpen(true)}
+          onUpgradeMagic={handleUpgradeMagic}
         />
       )}
 
