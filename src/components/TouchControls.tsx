@@ -4,10 +4,11 @@ import { TRANSLATIONS, type Language } from '../i18n/translations';
 
 interface TouchControlsProps {
   lang: Language;
+  attackLocked?: boolean;
   onAction: (action: 'left' | 'right' | 'down' | 'jump' | 'attack', pressed: boolean) => void;
 }
 
-export function TouchControls({ lang, onAction }: TouchControlsProps) {
+export function TouchControls({ lang, attackLocked = false, onAction }: TouchControlsProps) {
   const t = TRANSLATIONS[lang];
   const [crouchLocked, setCrouchLocked] = useState(false);
   const downHeldRef = useRef(false);
@@ -130,8 +131,13 @@ export function TouchControls({ lang, onAction }: TouchControlsProps) {
         <button
           type="button"
           aria-label={t.attackLabel}
+          disabled={attackLocked}
           {...bindActionTouch('attack')}
-          className="pixel-btn touch-none select-none flex h-14 w-16 sm:h-16 sm:w-20 flex-col items-center justify-center gap-0.5 bg-[#c94324]/90 text-[#fff8e1] active:bg-[#ea580c]"
+          className={`pixel-btn touch-none select-none flex h-14 w-16 sm:h-16 sm:w-20 flex-col items-center justify-center gap-0.5 text-[#fff8e1] transition-opacity ${
+            attackLocked
+              ? 'bg-[#c94324]/45 opacity-55'
+              : 'bg-[#c94324]/90 active:bg-[#ea580c]'
+          }`}
         >
           <Flame className="h-5 w-5" />
           <span className="font-pixel text-[9px] leading-none">{t.attackLabel}</span>

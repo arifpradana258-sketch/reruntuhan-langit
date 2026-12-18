@@ -1,4 +1,12 @@
-import type { Checkpoint, Collectible, FlowerPatch, Hazard, Platform, WorldProp } from '../types/game';
+import type {
+  BiomeId,
+  Checkpoint,
+  Collectible,
+  FlowerPatch,
+  Hazard,
+  Platform,
+  WorldProp,
+} from '../types/game';
 
 export const DEFAULT_WORLD_WIDTH = 5120;
 export const GROUND_Y = 448; // Logical Y of the main grass meadow surface (on 540px logical height)
@@ -12,7 +20,21 @@ const MAX_GAP_CLIMB = 94;
 const SAFE_SPAWN_X = 200;
 const SAFE_HAZARD_MIN_X = 480;
 
+const SCENIC_BIOMES: readonly BiomeId[] = [
+  'sunlit_meadow',
+  'golden_sunset',
+  'twilight_mist',
+  'starlit_night',
+];
+
+export function pickBiomeForLevel(loopNumber: number): BiomeId {
+  if (loopNumber % 5 === 0) return 'obsidian_storm';
+  const nonBossIdx = Math.max(0, loopNumber - 1 - Math.floor((loopNumber - 1) / 5));
+  return SCENIC_BIOMES[nonBossIdx % SCENIC_BIOMES.length];
+}
+
 export interface LevelBlueprint {
+  biome: BiomeId;
   platforms: Platform[];
   collectibles: Collectible[];
   hazards: Hazard[];
@@ -154,6 +176,7 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     }
 
     return {
+      biome: pickBiomeForLevel(loopNumber),
       platforms: bossPlatforms,
       collectibles: bossCollectibles,
       hazards: [],
@@ -1029,6 +1052,7 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
   }
 
   return {
+    biome: pickBiomeForLevel(loopNumber),
     platforms,
     collectibles,
     hazards: cleanHazards,

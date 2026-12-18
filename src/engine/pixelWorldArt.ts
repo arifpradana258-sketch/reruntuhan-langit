@@ -1,4 +1,11 @@
-import type { Collectible, FlowerPatch, Hazard, Platform, WorldProp } from '../types/game';
+import type {
+  BiomeId,
+  Collectible,
+  FlowerPatch,
+  Hazard,
+  Platform,
+  WorldProp,
+} from '../types/game';
 
 /**
  * Helper to create a crisp offscreen pixel-art canvas at native low-res pixels,
@@ -26,12 +33,25 @@ function createPixelSprite(
   return out;
 }
 
-function pxRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string) {
+function pxRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+) {
   ctx.fillStyle = color;
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
-function pxCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
+function pxCircle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+) {
   ctx.fillStyle = color;
   const r2 = r * r;
   for (let dy = -r; dy <= r; dy++) {
@@ -43,7 +63,295 @@ function pxCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
   }
 }
 
+export interface BiomeTheme {
+  id: BiomeId;
+  skyBands: [string, string, string, string, string, string];
+  celestial: 'none' | 'sun' | 'moon' | 'storm';
+  starfield: boolean;
+  cloudShadow: string;
+  cloudMid: string;
+  cloudTop: string;
+  farProfile: 'rolling' | 'arches' | 'spires' | 'peaks' | 'crags';
+  farHighlight: string;
+  farMid: string;
+  farDeep: string;
+  midHighlight: string;
+  midMid: string;
+  midDeep: string;
+  islandRockLight: string;
+  islandRockMid: string;
+  islandRockDark: string;
+  islandRockCrack: string;
+  islandGrassDark: string;
+  islandGrassMid: string;
+  islandGrassTop: string;
+  trunkDark: string;
+  trunkMid: string;
+  trunkShadow: string;
+  willowShadow: string;
+  willowMid: string;
+  willowLight: string;
+  willowHighlight: string;
+  stoneLight: string;
+  stoneMid: string;
+  stoneDark: string;
+  stoneRune: string;
+  earthDeep: string;
+  earthMid: string;
+  earthHighlight: string;
+  earthShadow: string;
+  grassDeep: string;
+  grassMid: string;
+  grassTop: string;
+  grassTip: string;
+  canopyLeftDark: string;
+  canopyLeftMid: string;
+  canopyRightDark: string;
+  canopyRightMid: string;
+  ambientMoteColor: string;
+}
+
+export const BIOME_THEMES: Record<BiomeId, BiomeTheme> = {
+  sunlit_meadow: {
+    id: 'sunlit_meadow',
+    skyBands: ['#58a4e6', '#69b4ee', '#7dc3f4', '#94d1f8', '#addffb', '#c5ebfd'],
+    celestial: 'none',
+    starfield: false,
+    cloudShadow: '#9cc0e3',
+    cloudMid: '#cde4f7',
+    cloudTop: '#f8fbff',
+    farProfile: 'rolling',
+    farHighlight: '#76c77c',
+    farMid: '#4b9b68',
+    farDeep: '#337655',
+    midHighlight: '#8be060',
+    midMid: '#4aa84d',
+    midDeep: '#2b6f43',
+    islandRockLight: '#79819b',
+    islandRockMid: '#585f76',
+    islandRockDark: '#41475a',
+    islandRockCrack: '#303546',
+    islandGrassDark: '#399646',
+    islandGrassMid: '#64c953',
+    islandGrassTop: '#8de666',
+    trunkDark: '#3d2520',
+    trunkMid: '#5b3931',
+    trunkShadow: '#261512',
+    willowShadow: '#8f7d60',
+    willowMid: '#cbb998',
+    willowLight: '#e6d8b8',
+    willowHighlight: '#f6edd5',
+    stoneLight: '#9ea3bb',
+    stoneMid: '#73778d',
+    stoneDark: '#4e5266',
+    stoneRune: '#5ec7f5',
+    earthDeep: '#2b1f20',
+    earthMid: '#4c3a37',
+    earthHighlight: '#68514b',
+    earthShadow: '#352726',
+    grassDeep: '#2c7e3e',
+    grassMid: '#4ab54e',
+    grassTop: '#7fe058',
+    grassTip: '#9cf267',
+    canopyLeftDark: '#1b1d2b',
+    canopyLeftMid: '#26293b',
+    canopyRightDark: '#54453f',
+    canopyRightMid: '#735e54',
+    ambientMoteColor: '#fff9d6',
+  },
+  golden_sunset: {
+    id: 'golden_sunset',
+    skyBands: ['#4c3563', '#824367', '#bd5a5d', '#e48358', '#f6b162', '#fde08e'],
+    celestial: 'sun',
+    starfield: false,
+    cloudShadow: '#b85c6b',
+    cloudMid: '#f09b7d',
+    cloudTop: '#ffe3ad',
+    farProfile: 'arches',
+    farHighlight: '#b8686f',
+    farMid: '#7d445d',
+    farDeep: '#522c47',
+    midHighlight: '#e89d4c',
+    midMid: '#b56338',
+    midDeep: '#783c2a',
+    islandRockLight: '#b38b7d',
+    islandRockMid: '#856058',
+    islandRockDark: '#5e403e',
+    islandRockCrack: '#3d2628',
+    islandGrassDark: '#94522e',
+    islandGrassMid: '#d6833c',
+    islandGrassTop: '#f5b858',
+    trunkDark: '#452423',
+    trunkMid: '#693934',
+    trunkShadow: '#2b1414',
+    willowShadow: '#9e533e',
+    willowMid: '#d67c4b',
+    willowLight: '#f2ac5e',
+    willowHighlight: '#ffe18c',
+    stoneLight: '#c49d89',
+    stoneMid: '#947266',
+    stoneDark: '#634844',
+    stoneRune: '#ffd15c',
+    earthDeep: '#2e1b1f',
+    earthMid: '#593632',
+    earthHighlight: '#7a4b41',
+    earthShadow: '#3d2224',
+    grassDeep: '#8c4727',
+    grassMid: '#cc7a35',
+    grassTop: '#f2b149',
+    grassTip: '#ffd86b',
+    canopyLeftDark: '#261724',
+    canopyLeftMid: '#3a2230',
+    canopyRightDark: '#66342b',
+    canopyRightMid: '#8c4b39',
+    ambientMoteColor: '#ffd470',
+  },
+  twilight_mist: {
+    id: 'twilight_mist',
+    skyBands: ['#19334d', '#244d69', '#356f87', '#5394a1', '#7dbdb9', '#b0e0d4'],
+    celestial: 'none',
+    starfield: false,
+    cloudShadow: '#497d8c',
+    cloudMid: '#84bdbd',
+    cloudTop: '#d4f2ea',
+    farProfile: 'spires',
+    farHighlight: '#5ba8a0',
+    farMid: '#387578',
+    farDeep: '#214d57',
+    midHighlight: '#67d1aa',
+    midMid: '#39967f',
+    midDeep: '#1f5e57',
+    islandRockLight: '#6e8c94',
+    islandRockMid: '#4c656e',
+    islandRockDark: '#33464f',
+    islandRockCrack: '#202d36',
+    islandGrassDark: '#236e63',
+    islandGrassMid: '#3ead93',
+    islandGrassTop: '#6ce6be',
+    trunkDark: '#26333d',
+    trunkMid: '#3d515e',
+    trunkShadow: '#161f26',
+    willowShadow: '#4f7a7c',
+    willowMid: '#7ab3ad',
+    willowLight: '#a9dbd0',
+    willowHighlight: '#d9f7ed',
+    stoneLight: '#8ea8b0',
+    stoneMid: '#617a85',
+    stoneDark: '#3e525c',
+    stoneRune: '#66fff2',
+    earthDeep: '#18242b',
+    earthMid: '#2e454d',
+    earthHighlight: '#45646b',
+    earthShadow: '#203138',
+    grassDeep: '#1f6b5f',
+    grassMid: '#36a388',
+    grassTop: '#62deb4',
+    grassTip: '#8ef5ce',
+    canopyLeftDark: '#122029',
+    canopyLeftMid: '#1d323d',
+    canopyRightDark: '#2d474c',
+    canopyRightMid: '#446b6c',
+    ambientMoteColor: '#8affeb',
+  },
+  starlit_night: {
+    id: 'starlit_night',
+    skyBands: ['#0d1229', '#161f42', '#212e5e', '#304380', '#445ba1', '#607bbf'],
+    celestial: 'moon',
+    starfield: true,
+    cloudShadow: '#354880',
+    cloudMid: '#5972b0',
+    cloudTop: '#9cb5eb',
+    farProfile: 'peaks',
+    farHighlight: '#556eb3',
+    farMid: '#344780',
+    farDeep: '#1f2b57',
+    midHighlight: '#7a94de',
+    midMid: '#475fa3',
+    midDeep: '#27386e',
+    islandRockLight: '#6b78a8',
+    islandRockMid: '#4b5580',
+    islandRockDark: '#32395c',
+    islandRockCrack: '#1d223b',
+    islandGrassDark: '#395294',
+    islandGrassMid: '#587ad1',
+    islandGrassTop: '#8ab0ff',
+    trunkDark: '#252642',
+    trunkMid: '#3d4066',
+    trunkShadow: '#151529',
+    willowShadow: '#535f96',
+    willowMid: '#808fd1',
+    willowLight: '#b3c1f5',
+    willowHighlight: '#e0e8ff',
+    stoneLight: '#8b99c9',
+    stoneMid: '#5e6b9c',
+    stoneDark: '#3a446b',
+    stoneRune: '#7cf2ff',
+    earthDeep: '#14172b',
+    earthMid: '#283052',
+    earthHighlight: '#3d4875',
+    earthShadow: '#1b2038',
+    grassDeep: '#314987',
+    grassMid: '#4d70bf',
+    grassTop: '#7ca2f2',
+    grassTip: '#a8c7ff',
+    canopyLeftDark: '#0b0e1f',
+    canopyLeftMid: '#181e3b',
+    canopyRightDark: '#2a3154',
+    canopyRightMid: '#414b7a',
+    ambientMoteColor: '#b5d6ff',
+  },
+  obsidian_storm: {
+    id: 'obsidian_storm',
+    skyBands: ['#1b1326', '#331b36', '#59273d', '#8c3b40', '#ba5a43', '#e0854c'],
+    celestial: 'storm',
+    starfield: false,
+    cloudShadow: '#422536',
+    cloudMid: '#733b44',
+    cloudTop: '#b56150',
+    farProfile: 'crags',
+    farHighlight: '#85454e',
+    farMid: '#522938',
+    farDeep: '#301726',
+    midHighlight: '#a85a4a',
+    midMid: '#693433',
+    midDeep: '#3b1c22',
+    islandRockLight: '#736570',
+    islandRockMid: '#4d424d',
+    islandRockDark: '#312933',
+    islandRockCrack: '#1d171f',
+    islandGrassDark: '#475742',
+    islandGrassMid: '#6f875e',
+    islandGrassTop: '#9cb578',
+    trunkDark: '#291c1e',
+    trunkMid: '#452e31',
+    trunkShadow: '#170f11',
+    willowShadow: '#614a42',
+    willowMid: '#916c56',
+    willowLight: '#bf8e65',
+    willowHighlight: '#e8b474',
+    stoneLight: '#827785',
+    stoneMid: '#59505e',
+    stoneDark: '#37303b',
+    stoneRune: '#ff6b4a',
+    earthDeep: '#1b141a',
+    earthMid: '#382a30',
+    earthHighlight: '#544044',
+    earthShadow: '#241a1f',
+    grassDeep: '#404d3c',
+    grassMid: '#637855',
+    grassTop: '#8ea36d',
+    grassTip: '#b5c787',
+    canopyLeftDark: '#120d17',
+    canopyLeftMid: '#241826',
+    canopyRightDark: '#3d2528',
+    canopyRightMid: '#5e3836',
+    ambientMoteColor: '#ff8754',
+  },
+};
+
 export interface WorldArtBank {
+  biome: BiomeId;
+  theme: BiomeTheme;
   clouds: HTMLCanvasElement[];
   floatingIslands: HTMLCanvasElement[];
   willowTree: HTMLCanvasElement;
@@ -58,7 +366,7 @@ export interface WorldArtBank {
   hillsMid: HTMLCanvasElement;
 }
 
-function buildCloud(variant: number): HTMLCanvasElement {
+function buildCloud(variant: number, theme: BiomeTheme): HTMLCanvasElement {
   const w = variant === 0 ? 110 : variant === 1 ? 82 : 140;
   const h = variant === 0 ? 46 : variant === 1 ? 36 : 56;
   return createPixelSprite(w, h, 3, (ctx) => {
@@ -86,25 +394,20 @@ function buildCloud(variant: number): HTMLCanvasElement {
               [64, 36, 18],
             ];
 
-    // Deep sky shadow base
     for (const [cx, cy, r] of puffs) {
-      pxCircle(ctx, cx, cy + 3, r, '#9cc0e3');
+      pxCircle(ctx, cx, cy + 3, r, theme.cloudShadow);
     }
-    // Mid shadow
     for (const [cx, cy, r] of puffs) {
-      pxCircle(ctx, cx, cy + 1, r, '#cde4f7');
+      pxCircle(ctx, cx, cy + 1, r, theme.cloudMid);
     }
-    // Sunlit white upper puffs
     for (const [cx, cy, r] of puffs) {
-      pxCircle(ctx, cx, cy - 1, Math.max(4, r - 2), '#f8fbff');
+      pxCircle(ctx, cx, cy - 1, Math.max(4, r - 2), theme.cloudTop);
     }
-    // Flat crisp pixel bottom cut
-    pxRect(ctx, 8, h - 7, w - 16, 7, 'rgba(0,0,0,0)');
     ctx.clearRect(0, h - 6, w, 6);
   });
 }
 
-function buildFloatingIsland(variant: number): HTMLCanvasElement {
+function buildFloatingIsland(variant: number, theme: BiomeTheme): HTMLCanvasElement {
   const w = variant === 0 ? 112 : 84;
   const h = variant === 0 ? 104 : 84;
   return createPixelSprite(w, h, 3, (ctx) => {
@@ -116,47 +419,44 @@ function buildFloatingIsland(variant: number): HTMLCanvasElement {
       const progress = row / 38;
       const halfSpan = Math.max(
         3,
-        Math.floor((w * 0.44) * (1 - progress * progress * 0.88) + Math.sin(row * 0.7 + variant) * 4),
+        Math.floor(
+          w * 0.44 * (1 - progress * progress * 0.88) + Math.sin(row * 0.7 + variant) * 4,
+        ),
       );
       const y = topY + row;
       const left = center - halfSpan;
       const span = halfSpan * 2;
-      pxRect(ctx, left, y, span, 1, '#585f76');
-      // Right shadow side
-      pxRect(ctx, center + Math.floor(halfSpan * 0.25), y, Math.ceil(halfSpan * 0.75), 1, '#41475a');
-      // Left sunlit rock bevel
-      pxRect(ctx, left, y, Math.max(2, Math.floor(span * 0.18)), 1, '#79819b');
-      // Cracks
+      pxRect(ctx, left, y, span, 1, theme.islandRockMid);
+      pxRect(ctx, center + Math.floor(halfSpan * 0.25), y, Math.ceil(halfSpan * 0.75), 1, theme.islandRockDark);
+      pxRect(ctx, left, y, Math.max(2, Math.floor(span * 0.18)), 1, theme.islandRockLight);
       if (row % 6 === 2 && halfSpan > 8) {
-        pxRect(ctx, center - Math.floor(halfSpan * 0.35), y, 4, 2, '#303546');
+        pxRect(ctx, center - Math.floor(halfSpan * 0.35), y, 4, 2, theme.islandRockCrack);
       }
     }
 
     // Grass cap on top of floating island
     for (let x = 6; x < w - 6; x++) {
       const bump = Math.round(Math.sin(x * 0.18 + variant) * 2);
-      pxRect(ctx, x, topY - 4 + bump, 1, 6, '#399646');
-      pxRect(ctx, x, topY - 5 + bump, 1, 2, '#64c953');
+      pxRect(ctx, x, topY - 4 + bump, 1, 6, theme.islandGrassDark);
+      pxRect(ctx, x, topY - 5 + bump, 1, 2, theme.islandGrassMid);
       if (x % 5 === 0) {
-        pxRect(ctx, x, topY - 6 + bump, 1, 2, '#8de666');
+        pxRect(ctx, x, topY - 6 + bump, 1, 2, theme.islandGrassTop);
       }
     }
 
-    // Small stone monolith on island edge
+    // Small stone monolith / glowing crystal spire on island edge
     const monoX = variant === 0 ? w - 24 : 16;
-    pxRect(ctx, monoX, topY - 16, 7, 13, '#6d728a');
-    pxRect(ctx, monoX, topY - 16, 2, 13, '#979cb5');
-    pxRect(ctx, monoX + 2, topY - 13, 2, 3, '#434759');
+    pxRect(ctx, monoX, topY - 16, 7, 13, theme.stoneMid);
+    pxRect(ctx, monoX, topY - 16, 2, 13, theme.stoneLight);
+    pxRect(ctx, monoX + 2, topY - 13, 3, 4, theme.stoneRune);
 
-    // Pale weeping willow tree on floating island
+    // Pale/tinted weeping willow tree on floating island
     const tx = variant === 0 ? 40 : 48;
     const ty = topY - 4;
-    // Trunk
-    pxRect(ctx, tx - 2, ty - 18, 4, 18, '#4e3932');
-    pxRect(ctx, tx - 7, ty - 22, 6, 3, '#4e3932');
-    pxRect(ctx, tx + 2, ty - 24, 7, 3, '#4e3932');
+    pxRect(ctx, tx - 2, ty - 18, 4, 18, theme.trunkMid);
+    pxRect(ctx, tx - 7, ty - 22, 6, 3, theme.trunkMid);
+    pxRect(ctx, tx + 2, ty - 24, 7, 3, theme.trunkMid);
 
-    // Pale hanging willow clusters
     const clusters = [
       [tx - 10, ty - 24, 9, 16],
       [tx, ty - 28, 10, 18],
@@ -165,21 +465,19 @@ function buildFloatingIsland(variant: number): HTMLCanvasElement {
       [tx + 16, ty - 21, 7, 13],
     ];
     for (const [cx, cy, r, drop] of clusters) {
-      pxCircle(ctx, cx, cy, r, '#cfc0a3');
-      pxCircle(ctx, cx - 1, cy - 2, Math.max(3, r - 2), '#ede3ca');
+      pxCircle(ctx, cx, cy, r, theme.willowMid);
+      pxCircle(ctx, cx - 1, cy - 2, Math.max(3, r - 2), theme.willowLight);
       for (let fx = cx - r + 1; fx <= cx + r - 1; fx += 2) {
         const len = drop - Math.abs(fx - cx) * 0.6;
-        pxRect(ctx, fx, cy, 1, len, '#dfd1b3');
-        pxRect(ctx, fx + 1, cy + 2, 1, Math.max(2, len - 3), '#b9a88b');
+        pxRect(ctx, fx, cy, 1, len, theme.willowLight);
+        pxRect(ctx, fx + 1, cy + 2, 1, Math.max(2, len - 3), theme.willowShadow);
       }
     }
   });
 }
 
-function buildGiantWillowTree(): HTMLCanvasElement {
-  // Inspired by the iconic towering weeping cream-leaf tree in Pixel_games_121_f365756d.jpeg
+function buildGiantWillowTree(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(190, 175, 3, (ctx) => {
-    // Sweeping gnarled trunk on right-center leaning left
     const trunkSegments = [
       [134, 146, 16, 29],
       [130, 124, 15, 24],
@@ -189,17 +487,15 @@ function buildGiantWillowTree(): HTMLCanvasElement {
       [82, 60, 11, 15],
     ];
     for (const [x, y, w, h] of trunkSegments) {
-      pxRect(ctx, x, y, w, h, '#3d2520');
-      pxRect(ctx, x, y, Math.max(2, Math.floor(w * 0.32)), h, '#5b3931');
-      pxRect(ctx, x + w - 3, y, 3, h, '#261512');
+      pxRect(ctx, x, y, w, h, theme.trunkDark);
+      pxRect(ctx, x, y, Math.max(2, Math.floor(w * 0.32)), h, theme.trunkMid);
+      pxRect(ctx, x + w - 3, y, 3, h, theme.trunkShadow);
     }
-    // Spreading branches
-    pxRect(ctx, 50, 56, 36, 6, '#3d2520');
-    pxRect(ctx, 94, 52, 42, 6, '#3d2520');
-    pxRect(ctx, 116, 70, 30, 5, '#3d2520');
-    pxRect(ctx, 36, 66, 26, 5, '#4b2f28');
+    pxRect(ctx, 50, 56, 36, 6, theme.trunkDark);
+    pxRect(ctx, 94, 52, 42, 6, theme.trunkDark);
+    pxRect(ctx, 116, 70, 30, 5, theme.trunkDark);
+    pxRect(ctx, 36, 66, 26, 5, theme.trunkMid);
 
-    // Deep warm shadow foliage behind branches
     const canopies = [
       [44, 62, 20, 34],
       [68, 48, 22, 36],
@@ -213,164 +509,200 @@ function buildGiantWillowTree(): HTMLCanvasElement {
     ];
 
     for (const [cx, cy, r] of canopies) {
-      pxCircle(ctx, cx, cy + 4, r, '#8f7d60');
+      pxCircle(ctx, cx, cy + 4, r, theme.willowShadow);
     }
     for (const [cx, cy, r, drop] of canopies) {
-      pxCircle(ctx, cx, cy, r, '#cbb998');
-      pxCircle(ctx, cx - 2, cy - 3, Math.max(5, r - 3), '#e6d8b8');
-      pxCircle(ctx, cx - 3, cy - 5, Math.max(4, r - 7), '#f6edd5');
+      pxCircle(ctx, cx, cy, r, theme.willowMid);
+      pxCircle(ctx, cx - 2, cy - 3, Math.max(5, r - 3), theme.willowLight);
+      pxCircle(ctx, cx - 3, cy - 5, Math.max(4, r - 7), theme.willowHighlight);
 
-      // Hanging willow leaf strands
       for (let sx = cx - r + 2; sx <= cx + r - 2; sx += 2) {
         const dist = Math.abs(sx - cx);
         const strandLen = Math.max(8, Math.round(drop - dist * 0.7 + ((sx * 7) % 7)));
-        pxRect(ctx, sx, cy + 2, 1, strandLen, '#e4d5b5');
-        pxRect(ctx, sx + 1, cy + 4, 1, Math.max(4, strandLen - 4), '#baa786');
-        // Sunlit cream tips
+        pxRect(ctx, sx, cy + 2, 1, strandLen, theme.willowLight);
+        pxRect(ctx, sx + 1, cy + 4, 1, Math.max(4, strandLen - 4), theme.willowShadow);
         if (sx % 4 === 0) {
-          pxRect(ctx, sx, cy + 2, 1, Math.floor(strandLen * 0.5), '#f7eed7');
+          pxRect(ctx, sx, cy + 2, 1, Math.floor(strandLen * 0.5), theme.willowHighlight);
         }
       }
     }
   });
 }
 
-function buildRingMonolith(): HTMLCanvasElement {
+function buildRingMonolith(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(26, 48, 3, (ctx) => {
-    // Base pillar
-    pxRect(ctx, 5, 22, 16, 26, '#72768c');
-    pxRect(ctx, 5, 22, 4, 26, '#9ca0b8');
-    pxRect(ctx, 17, 22, 4, 26, '#505469');
-    // Carved rune glyph
-    pxRect(ctx, 10, 28, 6, 2, '#45485c');
-    pxRect(ctx, 12, 30, 2, 8, '#45485c');
-    pxRect(ctx, 9, 38, 8, 2, '#45485c');
-    // Stone ring top
-    pxCircle(ctx, 13, 12, 9, '#72768c');
-    pxCircle(ctx, 11, 10, 7, '#9ca0b8');
-    pxCircle(ctx, 14, 13, 7, '#64687d');
-    // Hollow center
-    pxCircle(ctx, 13, 12, 4, 'rgba(0,0,0,0)');
+    pxRect(ctx, 5, 22, 16, 26, theme.stoneMid);
+    pxRect(ctx, 5, 22, 4, 26, theme.stoneLight);
+    pxRect(ctx, 17, 22, 4, 26, theme.stoneDark);
+    pxRect(ctx, 10, 28, 6, 2, theme.stoneRune);
+    pxRect(ctx, 12, 30, 2, 8, theme.stoneRune);
+    pxRect(ctx, 9, 38, 8, 2, theme.stoneDark);
+    pxCircle(ctx, 13, 12, 9, theme.stoneMid);
+    pxCircle(ctx, 11, 10, 7, theme.stoneLight);
+    pxCircle(ctx, 14, 13, 7, theme.stoneDark);
     ctx.globalCompositeOperation = 'destination-out';
     pxCircle(ctx, 13, 12, 4, '#000');
     ctx.globalCompositeOperation = 'source-over';
   });
 }
 
-function buildRunePillar(): HTMLCanvasElement {
+function buildRunePillar(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(20, 42, 3, (ctx) => {
-    pxRect(ctx, 4, 8, 12, 34, '#73778d');
-    pxRect(ctx, 4, 8, 3, 34, '#9fa3ba');
-    pxRect(ctx, 13, 8, 3, 34, '#4e5266');
-    pxRect(ctx, 6, 4, 8, 4, '#8d91a8');
-    // Glowing ancient blue rune inset
-    pxRect(ctx, 8, 14, 4, 4, '#5ec7f5');
-    pxRect(ctx, 9, 20, 2, 8, '#495066');
-    pxRect(ctx, 7, 24, 6, 2, '#495066');
+    pxRect(ctx, 4, 8, 12, 34, theme.stoneMid);
+    pxRect(ctx, 4, 8, 3, 34, theme.stoneLight);
+    pxRect(ctx, 13, 8, 3, 34, theme.stoneDark);
+    pxRect(ctx, 6, 4, 8, 4, theme.stoneLight);
+    pxRect(ctx, 8, 14, 4, 4, theme.stoneRune);
+    pxRect(ctx, 9, 20, 2, 8, theme.stoneDark);
+    pxRect(ctx, 7, 24, 6, 2, theme.stoneDark);
   });
 }
 
-function buildTiltedTablet(): HTMLCanvasElement {
+function buildTiltedTablet(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(28, 34, 3, (ctx) => {
     for (let i = 0; i < 24; i++) {
       const shift = Math.floor(i * 0.3);
-      pxRect(ctx, 10 - shift, 6 + i, 12, 1, '#797d93');
-      pxRect(ctx, 10 - shift, 6 + i, 3, 1, '#a2a6bd');
-      pxRect(ctx, 19 - shift, 6 + i, 3, 1, '#52566b');
+      pxRect(ctx, 10 - shift, 6 + i, 12, 1, theme.stoneMid);
+      pxRect(ctx, 10 - shift, 6 + i, 3, 1, theme.stoneLight);
+      pxRect(ctx, 19 - shift, 6 + i, 3, 1, theme.stoneDark);
     }
-    pxRect(ctx, 10, 14, 5, 5, '#4c5064');
+    pxRect(ctx, 10, 14, 5, 5, theme.stoneRune);
   });
 }
 
-function buildStoneStatue(): HTMLCanvasElement {
+function buildStoneStatue(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(30, 56, 3, (ctx) => {
-    // Pedestal
-    pxRect(ctx, 4, 42, 22, 14, '#6b6f85');
-    pxRect(ctx, 4, 42, 5, 14, '#9599b0');
-    pxRect(ctx, 21, 42, 5, 14, '#4a4d61');
-    // Body torso
-    pxRect(ctx, 7, 20, 16, 22, '#787c92');
-    pxRect(ctx, 7, 20, 4, 22, '#a1a5bd');
-    pxRect(ctx, 19, 20, 4, 22, '#54586d');
-    // Arms crossed
-    pxRect(ctx, 9, 26, 12, 5, '#8c90a8');
-    pxRect(ctx, 13, 31, 4, 7, '#4e5266');
-    // Head
-    pxRect(ctx, 9, 6, 12, 14, '#8488a0');
-    pxRect(ctx, 9, 6, 3, 14, '#adafca');
-    pxRect(ctx, 11, 11, 2, 2, '#3d4052');
-    pxRect(ctx, 17, 11, 2, 2, '#3d4052');
+    pxRect(ctx, 4, 42, 22, 14, theme.stoneMid);
+    pxRect(ctx, 4, 42, 5, 14, theme.stoneLight);
+    pxRect(ctx, 21, 42, 5, 14, theme.stoneDark);
+    pxRect(ctx, 7, 20, 16, 22, theme.stoneMid);
+    pxRect(ctx, 7, 20, 4, 22, theme.stoneLight);
+    pxRect(ctx, 19, 20, 4, 22, theme.stoneDark);
+    pxRect(ctx, 9, 26, 12, 5, theme.stoneLight);
+    pxRect(ctx, 13, 31, 4, 7, theme.stoneDark);
+    pxRect(ctx, 9, 6, 12, 14, theme.stoneMid);
+    pxRect(ctx, 9, 6, 3, 14, theme.stoneLight);
+    pxRect(ctx, 11, 11, 2, 2, theme.stoneRune);
+    pxRect(ctx, 17, 11, 2, 2, theme.stoneRune);
   });
 }
 
-function buildSanctuaryAltar(): HTMLCanvasElement {
+function buildSanctuaryAltar(theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(68, 74, 3, (ctx) => {
-    // Wide stepped stone dais
-    pxRect(ctx, 4, 62, 60, 12, '#696d83');
-    pxRect(ctx, 4, 62, 60, 3, '#9ea3bb');
-    pxRect(ctx, 10, 54, 48, 8, '#777b91');
-    pxRect(ctx, 10, 54, 48, 2, '#b0b4cc');
+    pxRect(ctx, 4, 62, 60, 12, theme.stoneMid);
+    pxRect(ctx, 4, 62, 60, 3, theme.stoneLight);
+    pxRect(ctx, 10, 54, 48, 8, theme.stoneMid);
+    pxRect(ctx, 10, 54, 48, 2, theme.stoneLight);
 
-    // Twin carved pillars
-    pxRect(ctx, 14, 18, 9, 36, '#75798f');
-    pxRect(ctx, 14, 18, 3, 36, '#a5a9c2');
-    pxRect(ctx, 45, 18, 9, 36, '#75798f');
-    pxRect(ctx, 45, 18, 3, 36, '#a5a9c2');
+    pxRect(ctx, 14, 18, 9, 36, theme.stoneMid);
+    pxRect(ctx, 14, 18, 3, 36, theme.stoneLight);
+    pxRect(ctx, 45, 18, 9, 36, theme.stoneMid);
+    pxRect(ctx, 45, 18, 3, 36, theme.stoneLight);
 
-    // Grand archway lintel with ring emblem
-    pxRect(ctx, 10, 12, 48, 7, '#898da3');
-    pxRect(ctx, 10, 12, 48, 2, '#b8bcd4');
-    pxCircle(ctx, 34, 9, 8, '#9599b0');
+    pxRect(ctx, 10, 12, 48, 7, theme.stoneMid);
+    pxRect(ctx, 10, 12, 48, 2, theme.stoneLight);
+    pxCircle(ctx, 34, 9, 8, theme.stoneLight);
     ctx.globalCompositeOperation = 'destination-out';
     pxCircle(ctx, 34, 9, 4, '#000');
     ctx.globalCompositeOperation = 'source-over';
 
-    // Glowing sanctuary core crystal
-    pxRect(ctx, 30, 32, 8, 14, '#4fd1ff');
-    pxRect(ctx, 32, 34, 4, 10, '#c6f4ff');
-    pxRect(ctx, 28, 48, 12, 6, '#5c6075');
+    pxRect(ctx, 30, 32, 8, 14, theme.stoneRune);
+    pxRect(ctx, 32, 34, 4, 10, '#ffffff');
+    pxRect(ctx, 28, 48, 12, 6, theme.stoneDark);
   });
 }
 
-function buildCornerCanopy(side: 'left' | 'right'): HTMLCanvasElement {
+function buildCornerCanopy(side: 'left' | 'right', theme: BiomeTheme): HTMLCanvasElement {
   return createPixelSprite(90, 62, 3, (ctx) => {
     if (side === 'left') {
-      pxCircle(ctx, 6, 4, 24, '#1b1d2b');
-      pxCircle(ctx, 28, 2, 16, '#232638');
-      pxCircle(ctx, 10, 22, 14, '#1b1d2b');
+      pxCircle(ctx, 6, 4, 24, theme.canopyLeftDark);
+      pxCircle(ctx, 28, 2, 16, theme.canopyLeftMid);
+      pxCircle(ctx, 10, 22, 14, theme.canopyLeftDark);
       for (let x = 2; x < 44; x += 4) {
         const len = 10 + ((x * 5) % 14);
-        pxRect(ctx, x, 10, 2, len, '#26293b');
+        pxRect(ctx, x, 10, 2, len, theme.canopyLeftMid);
       }
     } else {
       for (let x = 22; x < 88; x += 3) {
         const len = 16 + Math.round(Math.sin(x * 0.25) * 10 + (x % 9) * 2);
-        pxRect(ctx, x, 0, 2, len, '#54453f');
-        pxRect(ctx, x + 1, 0, 1, len - 4, '#735e54');
+        pxRect(ctx, x, 0, 2, len, theme.canopyRightDark);
+        pxRect(ctx, x + 1, 0, 1, len - 4, theme.canopyRightMid);
       }
     }
   });
 }
 
 function buildHillsLayer(palette: {
+  profile: BiomeTheme['farProfile'];
   topHighlight: string;
   midGrass: string;
   deepGrass: string;
   heightBase: number;
+  isFarLayer: boolean;
+  stoneAccent: string;
+  runeAccent: string;
 }): HTMLCanvasElement {
   const w = 480;
   const h = 150;
   return createPixelSprite(w, h, 3, (ctx) => {
+    // Draw distant architectural silhouettes on the far layer for biome identity
+    if (palette.isFarLayer) {
+      if (palette.profile === 'arches') {
+        // Distant ruined sky aqueduct silhouette
+        for (let bx = 48; bx < 420; bx += 42) {
+          pxRect(ctx, bx, 52, 8, 56, palette.midGrass);
+          if (bx < 360) {
+            pxRect(ctx, bx, 48, 42, 6, palette.topHighlight);
+          }
+        }
+      } else if (palette.profile === 'spires') {
+        // Glowing distant crystal monolith silhouettes
+        const spireXs = [70, 195, 310, 415];
+        for (const sx of spireXs) {
+          pxRect(ctx, sx, 44, 10, 62, palette.midGrass);
+          pxRect(ctx, sx + 2, 36, 6, 8, palette.topHighlight);
+          pxRect(ctx, sx + 4, 48, 2, 8, palette.runeAccent);
+        }
+      } else if (palette.profile === 'peaks') {
+        // Ancient observatory tower silhouettes
+        pxRect(ctx, 118, 36, 18, 68, palette.midGrass);
+        pxCircle(ctx, 127, 36, 9, palette.topHighlight);
+        pxRect(ctx, 336, 46, 14, 58, palette.midGrass);
+        pxRect(ctx, 341, 38, 4, 8, palette.runeAccent);
+      } else if (palette.profile === 'crags') {
+        // Volcanic obsidian obelisks
+        for (const cx of [84, 240, 392]) {
+          pxRect(ctx, cx, 38, 12, 66, palette.deepGrass);
+          pxRect(ctx, cx + 2, 30, 8, 8, palette.midGrass);
+          pxRect(ctx, cx + 4, 44, 4, 6, palette.runeAccent);
+        }
+      }
+    }
+
     for (let x = 0; x < w; x++) {
-      const wave =
-        Math.sin((x / w) * Math.PI * 2) * 18 +
-        Math.sin((x / w) * Math.PI * 4 + 1.1) * 11 +
-        Math.cos((x / w) * Math.PI * 6) * 5;
+      let wave: number;
+      if (palette.profile === 'peaks' || palette.profile === 'crags') {
+        // Sharp angular mountain ridges
+        const tri1 = Math.abs(((x % 160) / 80) - 1) * 34;
+        const tri2 = Math.abs((((x + 55) % 120) / 60) - 1) * 18;
+        wave = 28 - tri1 + (10 - tri2) + Math.sin((x / w) * Math.PI * 4) * 5;
+      } else if (palette.profile === 'spires') {
+        // Stepped plateau highland ridges
+        const raw =
+          Math.sin((x / w) * Math.PI * 2) * 16 +
+          Math.sin((x / w) * Math.PI * 6 + 0.5) * 9;
+        wave = Math.round(raw / 6) * 6;
+      } else {
+        wave =
+          Math.sin((x / w) * Math.PI * 2) * 18 +
+          Math.sin((x / w) * Math.PI * 4 + 1.1) * 11 +
+          Math.cos((x / w) * Math.PI * 6) * 5;
+      }
+
       const top = Math.round(h - palette.heightBase - wave);
       pxRect(ctx, x, top, 1, h - top, palette.deepGrass);
       pxRect(ctx, x, top, 1, 14, palette.midGrass);
       pxRect(ctx, x, top, 1, 3, palette.topHighlight);
-      // Pixel grass speckles
       if ((x * 13) % 7 === 0) {
         pxRect(ctx, x, top + 6 + ((x * 3) % 12), 2, 1, palette.topHighlight);
       }
@@ -378,29 +710,40 @@ function buildHillsLayer(palette: {
   });
 }
 
-export function createWorldArtBank(): WorldArtBank {
+export function createWorldArtBank(biome: BiomeId = 'sunlit_meadow'): WorldArtBank {
+  const theme = BIOME_THEMES[biome] ?? BIOME_THEMES.sunlit_meadow;
   return {
-    clouds: [buildCloud(0), buildCloud(1), buildCloud(2)],
-    floatingIslands: [buildFloatingIsland(0), buildFloatingIsland(1)],
-    willowTree: buildGiantWillowTree(),
-    ringMonolith: buildRingMonolith(),
-    runePillar: buildRunePillar(),
-    tiltedTablet: buildTiltedTablet(),
-    stoneStatue: buildStoneStatue(),
-    sanctuaryAltar: buildSanctuaryAltar(),
-    cornerCanopyLeft: buildCornerCanopy('left'),
-    cornerCanopyRight: buildCornerCanopy('right'),
+    biome,
+    theme,
+    clouds: [buildCloud(0, theme), buildCloud(1, theme), buildCloud(2, theme)],
+    floatingIslands: [buildFloatingIsland(0, theme), buildFloatingIsland(1, theme)],
+    willowTree: buildGiantWillowTree(theme),
+    ringMonolith: buildRingMonolith(theme),
+    runePillar: buildRunePillar(theme),
+    tiltedTablet: buildTiltedTablet(theme),
+    stoneStatue: buildStoneStatue(theme),
+    sanctuaryAltar: buildSanctuaryAltar(theme),
+    cornerCanopyLeft: buildCornerCanopy('left', theme),
+    cornerCanopyRight: buildCornerCanopy('right', theme),
     hillsFar: buildHillsLayer({
-      topHighlight: '#76c77c',
-      midGrass: '#4b9b68',
-      deepGrass: '#337655',
+      profile: theme.farProfile,
+      topHighlight: theme.farHighlight,
+      midGrass: theme.farMid,
+      deepGrass: theme.farDeep,
       heightBase: 76,
+      isFarLayer: true,
+      stoneAccent: theme.stoneMid,
+      runeAccent: theme.stoneRune,
     }),
     hillsMid: buildHillsLayer({
-      topHighlight: '#8be060',
-      midGrass: '#4aa84d',
-      deepGrass: '#2b6f43',
+      profile: theme.farProfile === 'crags' ? 'peaks' : 'rolling',
+      topHighlight: theme.midHighlight,
+      midGrass: theme.midMid,
+      deepGrass: theme.midDeep,
       heightBase: 62,
+      isFarLayer: false,
+      stoneAccent: theme.stoneMid,
+      runeAccent: theme.stoneRune,
     }),
   };
 }
@@ -414,8 +757,10 @@ export function drawSkyAndParallax(
   viewH: number,
   time: number,
 ) {
+  const theme = art.theme;
+
   // 1. Crisp stepped pixel-art sky gradient (padded horizontally/vertically for camera zoom-out)
-  const skyBands = ['#58a4e6', '#69b4ee', '#7dc3f4', '#94d1f8', '#addffb', '#c5ebfd'];
+  const skyBands = theme.skyBands;
   const bandH = Math.ceil(viewH / skyBands.length);
   skyBands.forEach((col, i) => {
     ctx.fillStyle = col;
@@ -425,6 +770,43 @@ export function drawSkyAndParallax(
   });
 
   const skyTopOffset = Math.round(worldOffsetY * 0.45);
+
+  // 1b. Starfield / Celestial Disc (Sun, Crescent Moon, or Storm Glow)
+  if (theme.starfield) {
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 197 + 41) % (viewW + 180)) - Math.round((camX * 0.03) % 180);
+      const sy = ((i * 89 + 19) % Math.max(180, Math.round(viewH * 0.48))) + Math.round(skyTopOffset * 0.3);
+      const twinkle = Math.sin(time * 2.6 + i * 1.3) > 0.25;
+      ctx.fillStyle = twinkle ? '#ffffff' : '#94b2ff';
+      const size = i % 5 === 0 ? 4 : 2;
+      ctx.fillRect(Math.round(sx), Math.round(sy), size, size);
+    }
+  }
+
+  if (theme.celestial === 'sun') {
+    const sunX = Math.round(viewW * 0.76 - camX * 0.02);
+    const sunY = Math.round(92 + skyTopOffset * 0.5);
+    ctx.fillStyle = 'rgba(255, 224, 142, 0.22)';
+    ctx.fillRect(sunX - 44, sunY - 44, 88, 88);
+    ctx.fillStyle = '#ffc766';
+    ctx.fillRect(sunX - 30, sunY - 30, 60, 60);
+    ctx.fillStyle = '#fff3b8';
+    ctx.fillRect(sunX - 22, sunY - 22, 44, 44);
+  } else if (theme.celestial === 'moon') {
+    const moonX = Math.round(viewW * 0.78 - camX * 0.02);
+    const moonY = Math.round(86 + skyTopOffset * 0.5);
+    ctx.fillStyle = 'rgba(181, 214, 255, 0.2)';
+    ctx.fillRect(moonX - 32, moonY - 32, 64, 64);
+    ctx.fillStyle = '#eaf2ff';
+    ctx.fillRect(moonX - 20, moonY - 20, 40, 40);
+    // Crescent cutout matching dark upper sky
+    ctx.fillStyle = skyBands[1];
+    ctx.fillRect(moonX - 6, moonY - 24, 28, 32);
+  } else if (theme.celestial === 'storm') {
+    const pulse = 0.14 + Math.max(0, Math.sin(time * 2.2)) * 0.12;
+    ctx.fillStyle = `rgba(255, 118, 72, ${pulse})`;
+    ctx.fillRect(-320, Math.round(viewH * 0.36), viewW + 640, 120);
+  }
 
   // 2. Distant clouds (parallax 0.08)
   const cloudPeriod = 1500;
@@ -462,7 +844,7 @@ export function drawSkyAndParallax(
     }
   }
 
-  // 4. Far rolling hills (parallax 0.32)
+  // 4. Far rolling hills / biome silhouettes (parallax 0.32)
   const farW = art.hillsFar.width;
   const farOffset = -(((camX * 0.32) % farW) + farW) % farW;
   const farY = worldOffsetY + 540 - 360;
@@ -470,11 +852,16 @@ export function drawSkyAndParallax(
     ctx.drawImage(art.hillsFar, Math.round(x), farY);
   }
   if (farY + art.hillsFar.height < viewH + 240) {
-    ctx.fillStyle = '#337655';
-    ctx.fillRect(-320, farY + art.hillsFar.height - 2, viewW + 640, viewH - (farY + art.hillsFar.height) + 260);
+    ctx.fillStyle = theme.farDeep;
+    ctx.fillRect(
+      -320,
+      farY + art.hillsFar.height - 2,
+      viewW + 640,
+      viewH - (farY + art.hillsFar.height) + 260,
+    );
   }
 
-  // 5. Mid rolling hills + distant stone silhouettes (parallax 0.52)
+  // 5. Mid rolling hills (parallax 0.52)
   const midW = art.hillsMid.width;
   const midOffset = -(((camX * 0.52) % midW) + midW) % midW;
   const midY = worldOffsetY + 540 - 295;
@@ -482,12 +869,32 @@ export function drawSkyAndParallax(
     ctx.drawImage(art.hillsMid, Math.round(x), midY);
   }
   if (midY + art.hillsMid.height < viewH + 240) {
-    ctx.fillStyle = '#2b6f43';
-    ctx.fillRect(-320, midY + art.hillsMid.height - 2, viewW + 640, viewH - (midY + art.hillsMid.height) + 260);
+    ctx.fillStyle = theme.midDeep;
+    ctx.fillRect(
+      -320,
+      midY + art.hillsMid.height - 2,
+      viewW + 640,
+      viewH - (midY + art.hillsMid.height) + 260,
+    );
+  }
+
+  // 6. Subtle drifting ambient biome motes (pollen, sunset embers, mist fireflies, starlight)
+  ctx.fillStyle = theme.ambientMoteColor;
+  for (let m = 0; m < 16; m++) {
+    const mx = ((m * 173 + time * (12 + (m % 4) * 4) - camX * 0.65) % (viewW + 120) + viewW + 120) % (viewW + 120) - 60;
+    const rise = theme.id === 'obsidian_storm' ? -time * 18 : Math.sin(time * 1.8 + m) * 14;
+    const my = ((m * 97 + 120 + rise) % (viewH - 80) + viewH - 80) % (viewH - 80) + 40;
+    const size = m % 3 === 0 ? 4 : 2;
+    ctx.fillRect(Math.round(mx), Math.round(my), size, size);
   }
 }
 
-export function drawWorldProp(ctx: CanvasRenderingContext2D, art: WorldArtBank, prop: WorldProp, camX: number) {
+export function drawWorldProp(
+  ctx: CanvasRenderingContext2D,
+  art: WorldArtBank,
+  prop: WorldProp,
+  camX: number,
+) {
   const sx = Math.round(prop.x - camX);
   let img: HTMLCanvasElement;
   switch (prop.kind) {
@@ -520,7 +927,12 @@ export function drawWorldProp(ctx: CanvasRenderingContext2D, art: WorldArtBank, 
   ctx.drawImage(img, drawX, drawY, w, h);
 }
 
-export function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, camX: number) {
+export function drawPlatform(
+  ctx: CanvasRenderingContext2D,
+  p: Platform,
+  camX: number,
+  theme: BiomeTheme = BIOME_THEMES.sunlit_meadow,
+) {
   const x = Math.round(p.x - camX);
   const y = Math.round(p.y);
   const w = Math.round(p.w);
@@ -535,131 +947,127 @@ export function drawPlatform(ctx: CanvasRenderingContext2D, p: Platform, camX: n
       const stepSpan = Math.max(18, Math.round(w * (1 - frac * 0.78)));
       const sx = dir === 'up' ? x + (w - stepSpan) : x;
       const sy = y + h - (i + 1) * stepH;
-      ctx.fillStyle = '#6f7489';
+      ctx.fillStyle = theme.stoneMid;
       ctx.fillRect(sx, sy, stepSpan, stepH);
-      ctx.fillStyle = '#a3a7be';
+      ctx.fillStyle = theme.stoneLight;
       ctx.fillRect(sx, sy, stepSpan, 4);
-      ctx.fillStyle = '#4e5266';
+      ctx.fillStyle = theme.stoneDark;
       ctx.fillRect(sx, sy + stepH - 3, stepSpan, 3);
-      // Crisp stone riser accent on the leading edge of each step
-      ctx.fillStyle = '#8b90a8';
+      ctx.fillStyle = theme.stoneLight;
       ctx.fillRect(dir === 'up' ? sx : sx + stepSpan - 3, sy, 3, stepH);
     }
     return;
   }
 
   if (p.kind === 'arch_ceiling') {
-    // Ancient weathered stone lintel you must crouch under
-    ctx.fillStyle = '#5f6378';
+    ctx.fillStyle = theme.stoneMid;
     ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#8b8fa6';
+    ctx.fillStyle = theme.stoneLight;
     ctx.fillRect(x, y, w, 6);
-    ctx.fillStyle = '#3e4152';
+    ctx.fillStyle = theme.stoneDark;
     ctx.fillRect(x, y + h - 8, w, 8);
-    // Stone block seams
-    ctx.fillStyle = '#46495c';
+    ctx.fillStyle = theme.stoneDark;
     for (let bx = x + 36; bx < x + w - 12; bx += 42) {
       ctx.fillRect(bx, y + 6, 3, h - 14);
     }
-    // Hanging moss tufts strictly inside arch bottom edge
-    ctx.fillStyle = '#4aa84d';
+    ctx.fillStyle = theme.grassMid;
     for (let mx = x + 14; mx < x + w - 14; mx += 28) {
       ctx.fillRect(mx, y + h - 4, 8, 4);
-      ctx.fillStyle = '#73d953';
+      ctx.fillStyle = theme.grassTop;
       ctx.fillRect(mx + 2, y + h - 4, 4, 2);
-      ctx.fillStyle = '#4aa84d';
+      ctx.fillStyle = theme.grassMid;
     }
     return;
   }
 
   if (p.kind === 'floating' || p.kind === 'sanctuary') {
-    // Floating stone island platform
     const bodyH = p.kind === 'sanctuary' ? Math.max(h, 420) : h;
-    ctx.fillStyle = p.kind === 'sanctuary' ? '#585d75' : '#4d5368';
+    ctx.fillStyle = theme.islandRockMid;
     ctx.fillRect(x + 6, y + 10, w - 12, bodyH - 10);
-    ctx.fillStyle = '#383d4f';
+    ctx.fillStyle = theme.islandRockDark;
     ctx.fillRect(x + 14, y + bodyH - 8, w - 28, 8);
-    // Left sunlit rock bevel
-    ctx.fillStyle = '#787e96';
+    ctx.fillStyle = theme.islandRockLight;
     ctx.fillRect(x + 6, y + 10, 8, bodyH - 14);
 
-    // Grass top cap
-    ctx.fillStyle = '#2d7a3c';
+    ctx.fillStyle = theme.grassDeep;
     ctx.fillRect(x, y, w, 14);
-    ctx.fillStyle = '#4eb54e';
+    ctx.fillStyle = theme.grassMid;
     ctx.fillRect(x, y, w, 8);
-    ctx.fillStyle = '#82e25c';
+    ctx.fillStyle = theme.grassTop;
     ctx.fillRect(x + 2, y, w - 4, 4);
 
-    // Overhanging grass pixel fringes
     for (let gx = x + 6; gx < x + w - 8; gx += 12) {
-      ctx.fillStyle = '#4eb54e';
+      ctx.fillStyle = theme.grassMid;
       ctx.fillRect(gx, y + 12, 6, 4);
-      ctx.fillStyle = '#82e25c';
+      ctx.fillStyle = theme.grassTop;
       ctx.fillRect(gx + 2, y + 2, 4, 2);
     }
     return;
   }
 
-  // Standard ground terrain matching Pixel_games_121_f365756d.jpeg
   const groundDepth = Math.max(h, 420);
-  ctx.fillStyle = '#2b1f20';
+  ctx.fillStyle = theme.earthDeep;
   ctx.fillRect(x, y + 18, w, groundDepth - 18);
-  // Textured earth/stone cliff lip
-  ctx.fillStyle = '#4c3a37';
+  ctx.fillStyle = theme.earthMid;
   ctx.fillRect(x, y + 16, w, 14);
-  ctx.fillStyle = '#68514b';
+  ctx.fillStyle = theme.earthHighlight;
   for (let rx = x + 8; rx < x + w - 12; rx += 24) {
     ctx.fillRect(rx, y + 20, 10, 6);
-    ctx.fillStyle = '#352726';
+    ctx.fillStyle = theme.earthShadow;
     ctx.fillRect(rx + 12, y + 24, 8, 6);
-    ctx.fillStyle = '#68514b';
+    ctx.fillStyle = theme.earthHighlight;
   }
 
-  // Lush pixel grass surface
-  ctx.fillStyle = '#2c7e3e';
+  ctx.fillStyle = theme.grassDeep;
   ctx.fillRect(x, y + 6, w, 14);
-  ctx.fillStyle = '#4ab54e';
+  ctx.fillStyle = theme.grassMid;
   ctx.fillRect(x, y, w, 10);
-  ctx.fillStyle = '#7fe058';
+  ctx.fillStyle = theme.grassTop;
   ctx.fillRect(x, y, w, 4);
 
-  // Tufted grass blades
   for (let gx = x + 4; gx < x + w - 6; gx += 14) {
-    ctx.fillStyle = '#9cf267';
+    ctx.fillStyle = theme.grassTip;
     ctx.fillRect(gx, y - 3, 3, 4);
-    ctx.fillStyle = '#4ab54e';
+    ctx.fillStyle = theme.grassMid;
     ctx.fillRect(gx + 6, y + 10, 6, 5);
   }
 }
 
-export function drawFlowers(ctx: CanvasRenderingContext2D, flowers: FlowerPatch[], camX: number, time: number) {
+export function drawFlowers(
+  ctx: CanvasRenderingContext2D,
+  flowers: FlowerPatch[],
+  camX: number,
+  time: number,
+  theme: BiomeTheme = BIOME_THEMES.sunlit_meadow,
+) {
   for (const f of flowers) {
     const sx = Math.round(f.x - camX);
     const sy = Math.round(f.y);
     const sway = Math.round(Math.sin(time * 2.5 + f.x * 0.05) * 1.5);
-    // Stem
-    ctx.fillStyle = '#2e7d3b';
+    ctx.fillStyle = theme.grassDeep;
     ctx.fillRect(sx, sy - 6, 2, 6);
-    // Petals
-    const petalColor = f.color === 'blue' ? '#5cc8ff' : f.color === 'gold' ? '#ffd95e' : '#f8f5ec';
+    const petalColor =
+      f.color === 'blue' ? theme.stoneRune : f.color === 'gold' ? '#ffd95e' : '#f8f5ec';
     ctx.fillStyle = petalColor;
     ctx.fillRect(sx - 3 + sway, sy - 9, 8, 4);
     ctx.fillRect(sx - 1 + sway, sy - 11, 4, 8);
-    // Center
     ctx.fillStyle = f.color === 'blue' ? '#e6f9ff' : '#f28c38';
     ctx.fillRect(sx - 1 + sway, sy - 9, 4, 4);
   }
 }
 
-export function drawCollectible(ctx: CanvasRenderingContext2D, c: Collectible, camX: number, time: number) {
+export function drawCollectible(
+  ctx: CanvasRenderingContext2D,
+  c: Collectible,
+  camX: number,
+  time: number,
+) {
   if (c.collected) return;
   const sx = Math.round(c.x - camX);
   const bob = Math.round(Math.sin(time * 3.4 + c.bobOffset) * 5);
   const sy = Math.round(c.y + bob);
 
   if (c.kind === 'rune') {
-    // Golden Sky Rune
     ctx.fillStyle = 'rgba(255, 214, 92, 0.24)';
     ctx.fillRect(sx - 14, sy - 14, 28, 28);
     ctx.fillStyle = '#d98324';
@@ -669,7 +1077,6 @@ export function drawCollectible(ctx: CanvasRenderingContext2D, c: Collectible, c
     ctx.fillStyle = '#fff8cf';
     ctx.fillRect(sx - 3, sy - 5, 6, 8);
   } else {
-    // Azure Sky Crystal
     ctx.fillStyle = 'rgba(92, 200, 255, 0.22)';
     ctx.fillRect(sx - 11, sy - 11, 22, 22);
     ctx.fillStyle = '#2579b8';
@@ -681,28 +1088,29 @@ export function drawCollectible(ctx: CanvasRenderingContext2D, c: Collectible, c
   }
 }
 
-export function drawHazard(ctx: CanvasRenderingContext2D, h: Hazard, camX: number, time: number) {
+export function drawHazard(
+  ctx: CanvasRenderingContext2D,
+  h: Hazard,
+  camX: number,
+  time: number,
+) {
   const sx = Math.round(h.x - camX);
   const hover = Math.round(Math.sin(time * 4 + h.phase) * 4);
   const sy = Math.round(h.y + hover);
 
-  // Outer stone/ember aura
   ctx.fillStyle = h.kind === 'sentinel' ? 'rgba(235, 92, 72, 0.28)' : 'rgba(92, 200, 255, 0.26)';
   ctx.fillRect(sx - 22, sy - 22, 44, 44);
 
-  // Dark outline & floating stone mask
   ctx.fillStyle = '#232635';
   ctx.fillRect(sx - 18, sy - 18, 36, 36);
   ctx.fillStyle = '#4a4e63';
   ctx.fillRect(sx - 16, sy - 16, 32, 32);
   ctx.fillStyle = '#757a94';
   ctx.fillRect(sx - 14, sy - 14, 28, 8);
-  // Horned crown pixels
   ctx.fillStyle = '#8d92ad';
   ctx.fillRect(sx - 16, sy - 22, 6, 6);
   ctx.fillRect(sx + 10, sy - 22, 6, 6);
 
-  // Glowing eyes
   ctx.fillStyle = h.kind === 'sentinel' ? '#ff694a' : '#7ae0ff';
   ctx.fillRect(sx - 10, sy - 3, 7, 7);
   ctx.fillRect(sx + 3, sy - 3, 7, 7);
@@ -711,8 +1119,12 @@ export function drawHazard(ctx: CanvasRenderingContext2D, h: Hazard, camX: numbe
   ctx.fillRect(sx + 6, sy - 1, 3, 3);
 }
 
-export function drawForegroundFraming(ctx: CanvasRenderingContext2D, art: WorldArtBank, viewW: number, camX: number) {
-  // Subtle top-corner foliage/moss hanging silhouettes inspired by Pixel_games_121_f365756d.jpeg
+export function drawForegroundFraming(
+  ctx: CanvasRenderingContext2D,
+  art: WorldArtBank,
+  viewW: number,
+  camX: number,
+) {
   const sway = Math.round(Math.sin(camX * 0.005) * 3);
   ctx.drawImage(art.cornerCanopyLeft, -10 + sway, -6);
   ctx.drawImage(art.cornerCanopyRight, viewW - art.cornerCanopyRight.width + 10 - sway, -4);

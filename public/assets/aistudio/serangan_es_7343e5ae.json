@@ -1,0 +1,87 @@
+{
+  "meta": { "name": "serangan_es", "facing": "right", "suggestedScale": 1.2, "units": "piksel sprite, sebelum scale; offset relatif ke kaki karakter saat menghadap kanan" },
+  "character": {
+    "image": "es_karakter.png",
+    "frameWidth": 320,
+    "frameHeight": 248,
+    "pivot": [ 128, 208 ],
+    "loop": false,
+    "next": "idle",
+    "lockInput": true,
+    "sequence": [
+      { "frame": 0, "name": "charge", "durationMs": 350 },
+      { "frame": 1, "name": "leap", "durationMs": 260 },
+      { "frame": 2, "name": "slam_turun", "durationMs": 100 },
+      { "frame": 3, "name": "slam_hantam", "durationMs": 220 },
+      { "frame": 4, "name": "erupsi_1", "durationMs": 140 },
+      { "frame": 5, "name": "erupsi_2", "durationMs": 140 },
+      { "frame": 6, "name": "erupsi_3", "durationMs": 450 },
+      { "frame": 7, "name": "pecah", "durationMs": 200 },
+      { "frame": 8, "name": "pulih_1", "durationMs": 220 },
+      { "frame": 9, "name": "pulih_2", "durationMs": 260 }
+    ],
+    "bodyOffsetY": { "1": -60, "2": -24 },
+    "events": [
+      { "frame": 3, "type": "cameraShake", "durationMs": 300 },
+      {
+        "frame": 4,
+        "type": "spawnEffect",
+        "effect": "duri_kecil",
+        "offset": { "x": 91, "y": 0 },
+        "durationMs": 140,
+        "hitbox": { "x": 101, "y": -62, "width": 72, "height": 62 }
+      },
+      {
+        "frame": 5,
+        "type": "spawnEffect",
+        "effect": "duri_sedang",
+        "offset": { "x": 41, "y": 0 },
+        "durationMs": 140,
+        "hitbox": { "x": 51, "y": -84, "width": 199, "height": 84 }
+      },
+      {
+        "frame": 6,
+        "type": "spawnEffect",
+        "effect": "duri_besar",
+        "offset": { "x": 29, "y": 0 },
+        "durationMs": 450,
+        "hitbox": { "x": 39, "y": -126, "width": 262, "height": 126 }
+      },
+      {
+        "frame": 7,
+        "type": "spawnEffect",
+        "effect": "pecahan",
+        "offset": { "x": 83, "y": 0 },
+        "durationMs": 300
+      },
+      { "frame": 7, "type": "cameraShake", "durationMs": 180 }
+    ]
+  },
+  "effects": {
+    "image": "es_efek.png",
+    "frameWidth": 384,
+    "frameHeight": 208,
+    "pivot": [ 24, 200 ],
+    "frames": {
+      "duri_kecil": { "index": 0, "x": 0, "y": 0, "width": 384, "height": 208 },
+      "duri_sedang": { "index": 1, "x": 384, "y": 0, "width": 384, "height": 208 },
+      "duri_besar": { "index": 2, "x": 768, "y": 0, "width": 384, "height": 208 },
+      "pecahan": { "index": 3, "x": 1152, "y": 0, "width": 384, "height": 208 },
+      "elemen_duri_kecil": { "index": 4, "x": 0, "y": 208, "width": 384, "height": 208 },
+      "elemen_duri_besar": { "index": 5, "x": 384, "y": 208, "width": 384, "height": 208 },
+      "elemen_serpihan": { "index": 6, "x": 768, "y": 208, "width": 384, "height": 208 }
+    }
+  },
+  "characterFrames": {
+    "charge": { "index": 0, "x": 0, "y": 0, "width": 320, "height": 248 },
+    "leap": { "index": 1, "x": 320, "y": 0, "width": 320, "height": 248 },
+    "slam_turun": { "index": 2, "x": 640, "y": 0, "width": 320, "height": 248 },
+    "slam_hantam": { "index": 3, "x": 960, "y": 0, "width": 320, "height": 248 },
+    "erupsi_1": { "index": 4, "x": 1280, "y": 0, "width": 320, "height": 248 },
+    "erupsi_2": { "index": 5, "x": 0, "y": 248, "width": 320, "height": 248 },
+    "erupsi_3": { "index": 6, "x": 320, "y": 248, "width": 320, "height": 248 },
+    "pecah": { "index": 7, "x": 640, "y": 248, "width": 320, "height": 248 },
+    "pulih_1": { "index": 8, "x": 960, "y": 248, "width": 320, "height": 248 },
+    "pulih_2": { "index": 9, "x": 1280, "y": 248, "width": 320, "height": 248 }
+  }
+}

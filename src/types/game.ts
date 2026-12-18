@@ -5,7 +5,15 @@ export type AnimationName =
   | 'jongkok'
   | 'jongkokJalan'
   | 'serangan'
+  | 'seranganEs'
   | 'finalAttack';
+
+export type BiomeId =
+  | 'sunlit_meadow'
+  | 'golden_sunset'
+  | 'twilight_mist'
+  | 'starlit_night'
+  | 'obsidian_storm';
 
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'LEVEL_COMPLETE' | 'GAME_OVER';
 
@@ -281,6 +289,89 @@ export interface LoadedFinalAttackAssets {
   frames: HTMLCanvasElement[];
 }
 
+export type IceEffectName =
+  | 'duri_kecil'
+  | 'duri_sedang'
+  | 'duri_besar'
+  | 'pecahan'
+  | 'elemen_duri_kecil'
+  | 'elemen_duri_besar'
+  | 'elemen_serpihan';
+
+export interface SeranganEsSequenceFrame {
+  frame: number;
+  name: string;
+  durationMs: number;
+}
+
+export interface SeranganEsEvent {
+  frame: number;
+  type: 'cameraShake' | 'spawnEffect';
+  durationMs?: number;
+  effect?: IceEffectName;
+  offset?: { x: number; y: number };
+  hitbox?: GolemBox;
+}
+
+export interface SeranganEsFrameDef {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SeranganEsConfig {
+  meta: {
+    name: string;
+    facing: 'right' | 'left';
+    suggestedScale: number;
+    units?: string;
+  };
+  character: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    loop: boolean;
+    next: string;
+    lockInput: boolean;
+    sequence: SeranganEsSequenceFrame[];
+    bodyOffsetY?: Record<string, number>;
+    events: SeranganEsEvent[];
+  };
+  effects: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    frames: Record<IceEffectName, SeranganEsFrameDef>;
+  };
+  characterFrames: Record<string, SeranganEsFrameDef>;
+}
+
+export interface LoadedIceAttackAssets {
+  config: SeranganEsConfig;
+  characterFrames: HTMLCanvasElement[];
+  effectFrames: Record<IceEffectName, HTMLCanvasElement>;
+  usingFallbackEffects: boolean;
+}
+
+export interface IceEffectEntity {
+  id: number;
+  effect: IceEffectName;
+  x: number;
+  y: number;
+  anchorX: number;
+  anchorY: number;
+  dir: 1 | -1;
+  elapsedMs: number;
+  durationMs: number;
+  hitbox: GolemBox | null;
+  hitHazardIds: string[];
+  bossHitApplied: boolean;
+}
+
 export interface LoadedSpriteAssets {
   config: SpriteConfig;
   frames: Record<'idle' | 'jalan' | 'lompat' | 'jongkok', HTMLCanvasElement[]>;
@@ -289,6 +380,7 @@ export interface LoadedSpriteAssets {
   crouchWalk: LoadedCrouchWalkAssets;
   golem: LoadedGolemAssets;
   finalAttack: LoadedFinalAttackAssets;
+  iceAttack: LoadedIceAttackAssets;
   creatorLogoCanvas: HTMLCanvasElement | null;
 }
 
@@ -396,8 +488,13 @@ export interface HudSnapshot {
   checkpointIndex: number;
   defeatedHazards: number;
   boss: BossHudInfo | null;
+  iceAttackAvailable: boolean;
+  iceAttackActive: boolean;
+  iceAttackCooldown: number;
+  iceAttackMaxCooldown: number;
   finalAttackAvailable: boolean;
   finalAttackActive: boolean;
+  attackLocked: boolean;
 }
 
 export interface DebugSnapshot {

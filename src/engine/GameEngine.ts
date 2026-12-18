@@ -13,6 +13,7 @@ import {
 } from './pixelWorldArt';
 import type {
   AnimationName,
+  BiomeId,
   BossAnimName,
   BossProjectileEntity,
   ClearedLevelRecord,
@@ -23,6 +24,7 @@ import type {
   GameState,
   GolemBox,
   HudSnapshot,
+  IceEffectEntity,
   InputState,
   LoadedSpriteAssets,
   Particle,
@@ -45,6 +47,7 @@ const CROUCH_W = 44;
 const CROUCH_H = 90;
 
 export const GOLEM_SCALE = 2.1;
+const ICE_ATTACK_COOLDOWN_SEC = 5.0;
 
 interface BossState {
   x: number;
@@ -87,6 +90,7 @@ export class GameEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private sprites: LoadedSpriteAssets;
+  private artCache = new Map<BiomeId, WorldArtBank>();
   private art: WorldArtBank;
   private level: LevelBlueprint;
   private callbacks: EngineCallbacks;
@@ -153,6 +157,15 @@ export class GameEngine {
   private finalAttackExtendToEdge = false;
   private finalAttackDurationsMs: number[] = [];
 
+  // Ice Attack state (serangan_es.json)
+  private iceAttackActive = false;
+  private iceAttackFrame = 0;
+  private iceAttackElapsedMs = 0;
+  private iceAttackCooldown = 0;
+  private iceEffects: IceEffectEntity[] = [];
+  private iceBossHitCooldown = 0;
+  private iceAttackDurationsMs: number[] = [];
+
   // Stone Golem Boss (every 5th level)
   private boss: BossState | null = null;
   private bossProjectiles: BossProjectileEntity[] = [];
@@ -203,7 +216,6 @@ export class GameEngine {
     this.ctx.imageSmoothingEnabled = false;
 
     this.sprites = sprites;
-    this.art = createWorldArtBank();
 
     const startLevel = Math.max(1, Math.floor(initOptions?.initialLevel ?? 1));
     const startHighest = Math.max(startLevel, Math.floor(initOptions?.initialHighestLevel ?? startLevel));
@@ -216,11 +228,22 @@ export class GameEngine {
     this.levelStartScore = startScore;
     this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
     this.level = generateLevel(this.loopCount, this.levelSeed);
+    this.art = this.getArtBank(this.level.biome);
     this.callbacks = callbacks;
     this.finalAttackDurationsMs = this.buildFinalAttackDurations();
+    this.iceAttackDurationsMs = this.buildIceAttackDurations();
 
     this.resizeToContainer();
     this.resetWorldState(startState);
+  }
+
+  private getArtBank(biome: BiomeId): WorldArtBank {
+    let cached = this.artCache.get(biome);
+    if (!cached) {
+      cached = createWorldArtBank(biome);
+      this.artCache.set(biome, cached);
+    }
+    return cached;
   }
 
   public start() {
@@ -348,14 +371,14 @@ export class GameEngine {
 
   public setInputKey(action: 'left' | 'right' | 'down' | 'jump' | 'attack', pressed: boolean) {
     if (action === 'jump') {
-      if (pressed && !this.input.jumpHeld) {
+      if (pressed && !this.input.jumpHeld && !this.isActionInputLocked()) {
         this.input.jumpBufferedTimer = 0.13;
       }
       this.input.jumpHeld = pressed;
       return;
     }
     if (action === 'attack') {
-      if (pressed) {
+      if (pressed && !this.isActionInputLocked()) {
         this.input.attackBufferedTimer = 0.15;
       }
       return;
@@ -411,10 +434,119 @@ export class GameEngine {
     this.emitDebugSnapshot();
   }
 
+  private isActionInputLocked(): boolean {
+    return (
+      (this.finalAttackActive && this.sprites.finalAttack.config.animation.lockInput) ||
+      (this.iceAttackActive && this.sprites.iceAttack.config.character.lockInput)
+    );
+  }
+
+  public canTriggerIceAttack(): boolean {
+    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode) return false;
+    if (this.iceAttackActive || this.finalAttackActive) return false;
+    return this.iceAttackCooldown <= 0;
+  }
+
+  public triggerIceAttack(): boolean {
+    if (!this.canTriggerIceAttack()) return false;
+
+    this.attacking = false;
+    this.attackShotFired = false;
+    this.attackFrameElapsedMs = 0;
+    this.crouching = false;
+    this.vx = 0;
+    this.input.jumpBufferedTimer = 0;
+    this.input.attackBufferedTimer = 0;
+
+    this.iceAttackActive = true;
+    this.iceAttackFrame = 0;
+    this.iceAttackElapsedMs = 0;
+    this.iceAttackCooldown = ICE_ATTACK_COOLDOWN_SEC;
+    this.iceBossHitCooldown = 0;
+
+    this.invulnTimer = Math.max(this.invulnTimer, 2.2);
+    this.currentAnim = 'seranganEs';
+    this.frameIndex = 0;
+    this.animTimer = 0;
+    this.lastStepFrame = -1;
+
+    this.applyIceAttackFrameEvents(0);
+    gameAudio.playIceCast();
+    this.spawnDustBurst(this.px, this.py - 48, 14, '#7dd3fc');
+    this.emitHudSnapshot();
+    this.emitDebugSnapshot();
+    return true;
+  }
+
+  private buildIceAttackDurations(): number[] {
+    const seq = this.sprites.iceAttack.config.character.sequence;
+    return seq.map((s) => s.durationMs || 180);
+  }
+
+  private applyIceAttackFrameEvents(frameIdx: number) {
+    const cfg = this.sprites.iceAttack.config;
+    const scale = PLAYER_SCALE * (cfg.meta.suggestedScale || 1);
+    const dir: 1 | -1 = this.facing === 'right' ? 1 : -1;
+
+    for (const ev of cfg.character.events) {
+      if (ev.frame !== frameIdx) continue;
+      if (ev.type === 'cameraShake') {
+        const durMs = ev.durationMs ?? 240;
+        this.triggerShake(durMs / 1000, durMs >= 250 ? 8 : 5);
+        if (frameIdx === 3) {
+          gameAudio.playIceSlam();
+          this.spawnDustBurst(this.px + dir * 24, this.py - 6, 18, '#bae6fd');
+        } else {
+          gameAudio.playIceShatter();
+          this.spawnDustBurst(this.px + dir * 90, this.py - 28, 20, '#e0f2fe');
+        }
+      } else if (ev.type === 'spawnEffect' && ev.effect) {
+        const offX = ev.offset?.x ?? 0;
+        const offY = ev.offset?.y ?? 0;
+        const worldX = this.px + dir * offX * scale;
+        const worldY = this.py + offY * scale;
+        this.iceEffects.push({
+          id: this.nextProjectileId++,
+          effect: ev.effect,
+          x: worldX,
+          y: worldY,
+          anchorX: this.px,
+          anchorY: this.py,
+          dir,
+          elapsedMs: 0,
+          durationMs: ev.durationMs ?? 180,
+          hitbox: ev.hitbox ?? null,
+          hitHazardIds: [],
+          bossHitApplied: false,
+        });
+        this.spawnDustBurst(worldX, worldY - 10, 8, '#38bdf8');
+      }
+    }
+  }
+
+  private getIceEffectWorldHitbox(ef: IceEffectEntity) {
+    if (!ef.hitbox) return null;
+    const scale = PLAYER_SCALE * (this.sprites.iceAttack.config.meta.suggestedScale || 1);
+    const box = ef.hitbox;
+    const w = box.width * scale;
+    const h = box.height * scale;
+    const left =
+      ef.dir === 1 ? ef.anchorX + box.x * scale : ef.anchorX - (box.x + box.width) * scale;
+    const top = ef.anchorY + box.y * scale;
+    return {
+      left,
+      top,
+      right: left + w,
+      bottom: top + h,
+      width: w,
+      height: h,
+    };
+  }
+
   public canTriggerFinalAttack(): boolean {
     if (this.gameState !== 'PLAYING' || !this.boss) return false;
     if (this.boss.anim === 'defeat' || this.boss.hp <= 0) return false;
-    if (this.finalAttackUsed || this.finalAttackActive) return false;
+    if (this.finalAttackUsed || this.finalAttackActive || this.iceAttackActive) return false;
     return this.boss.hp / this.boss.maxHp <= 0.25;
   }
 
@@ -428,6 +560,7 @@ export class GameEngine {
     this.attacking = false;
     this.attackShotFired = false;
     this.attackFrameElapsedMs = 0;
+    this.iceAttackActive = false;
     this.crouching = false;
     this.vx = 0;
     this.input.jumpBufferedTimer = 0;
@@ -538,6 +671,7 @@ export class GameEngine {
 
   private resetWorldState(targetState: GameState) {
     this.level = generateLevel(this.loopCount, this.levelSeed);
+    this.art = this.getArtBank(this.level.biome);
     this.px = this.level.spawnX;
     this.py = this.level.spawnY;
     this.vx = 0;
@@ -573,6 +707,12 @@ export class GameEngine {
     this.finalAttackHitCooldown = 0;
     this.finalAttackHitBox = null;
     this.finalAttackExtendToEdge = false;
+    this.iceAttackActive = false;
+    this.iceAttackFrame = 0;
+    this.iceAttackElapsedMs = 0;
+    this.iceAttackCooldown = 0;
+    this.iceEffects = [];
+    this.iceBossHitCooldown = 0;
     this.currentAnim = 'idle';
     this.animTimer = 0;
     this.frameIndex = 0;
@@ -656,10 +796,13 @@ export class GameEngine {
       this.input.attackBufferedTimer = Math.max(0, this.input.attackBufferedTimer - dt);
     }
 
+    if (this.iceAttackCooldown > 0) {
+      this.iceAttackCooldown = Math.max(0, this.iceAttackCooldown - dt);
+    }
+
     if (!this.debugOpts.manualMode) {
-      const lockedByFinalAttack =
-        this.finalAttackActive && this.sprites.finalAttack.config.animation.lockInput;
-      if (lockedByFinalAttack) {
+      const lockedBySpecial = this.isActionInputLocked();
+      if (lockedBySpecial) {
         this.input.attackBufferedTimer = 0;
         this.input.jumpBufferedTimer = 0;
       } else if (this.input.attackBufferedTimer > 0 && !this.attacking) {
@@ -668,6 +811,7 @@ export class GameEngine {
       }
       this.updatePhysics(dt);
       this.updateWorldInteractions(dt);
+      this.updateIceEffects(dt);
       this.updateFinalAttackCombat(dt);
       this.updateBoss(dt);
       this.updateBossProjectiles(dt);
@@ -711,16 +855,15 @@ export class GameEngine {
 
   private updatePhysics(dt: number) {
     const wasGrounded = this.grounded;
-    const lockedByFinalAttack =
-      this.finalAttackActive && this.sprites.finalAttack.config.animation.lockInput;
+    const lockedBySpecial = this.isActionInputLocked();
 
     // Determine crouch state (held down on ground, or forced by low archway ceiling)
-    const wantsCrouch = !lockedByFinalAttack && this.grounded && this.input.down;
+    const wantsCrouch = !lockedBySpecial && this.grounded && this.input.down;
     const forcedCrouch = this.crouching && !this.hasOverheadClearance(this.px, this.py);
-    this.crouching = !lockedByFinalAttack && (wantsCrouch || forcedCrouch);
+    this.crouching = !lockedBySpecial && (wantsCrouch || forcedCrouch);
 
     // Horizontal movement
-    const dir = lockedByFinalAttack ? 0 : (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
+    const dir = lockedBySpecial ? 0 : (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     if (dir !== 0) {
       this.facing = dir > 0 ? 'right' : 'left';
       const maxSpeed = this.crouching ? CROUCH_RUN_SPEED : MAX_RUN_SPEED;
@@ -747,7 +890,7 @@ export class GameEngine {
     }
 
     // Jump & Double Jump execution (ground/coyote jump first, then 1 mid-air double jump)
-    if (!lockedByFinalAttack && this.input.jumpBufferedTimer > 0 && this.hasOverheadClearance(this.px, this.py)) {
+    if (!lockedBySpecial && this.input.jumpBufferedTimer > 0 && this.hasOverheadClearance(this.px, this.py)) {
       if (this.coyoteTimer > 0) {
         this.vy = JUMP_VELOCITY;
         this.grounded = false;
@@ -858,8 +1001,8 @@ export class GameEngine {
       return;
     }
 
-    // Select automatic gameplay animation unless attacking or performing Final Attack
-    if (!this.attacking && !this.finalAttackActive) {
+    // Select automatic gameplay animation unless attacking or executing a locked special skill
+    if (!this.attacking && !this.finalAttackActive && !this.iceAttackActive) {
       const moveDir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
       const targetAnim: AnimationName = !this.grounded
         ? 'lompat'
@@ -1097,6 +1240,119 @@ export class GameEngine {
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   }
 
+  private updateIceEffects(dt: number) {
+    if (this.iceBossHitCooldown > 0) {
+      this.iceBossHitCooldown = Math.max(0, this.iceBossHitCooldown - dt);
+    }
+    if (this.iceEffects.length === 0) return;
+
+    const dtMs = dt * 1000;
+    for (let i = this.iceEffects.length - 1; i >= 0; i--) {
+      const ef = this.iceEffects[i];
+      ef.elapsedMs += dtMs;
+
+      const hitRect = this.getIceEffectWorldHitbox(ef);
+      if (hitRect) {
+        // Shatter incoming boss projectiles inside active ice spikes
+        for (let bIdx = this.bossProjectiles.length - 1; bIdx >= 0; bIdx--) {
+          const proj = this.bossProjectiles[bIdx];
+          if (
+            proj.x >= hitRect.left &&
+            proj.x <= hitRect.right &&
+            proj.y >= hitRect.top &&
+            proj.y <= hitRect.bottom
+          ) {
+            this.spawnDustBurst(proj.x, proj.y, 10, '#bae6fd');
+            this.bossProjectiles.splice(bIdx, 1);
+          }
+        }
+
+        // Defeat regular enemies overlapping ice spikes (one hit per enemy per spike entity)
+        for (let hIdx = this.level.hazards.length - 1; hIdx >= 0; hIdx--) {
+          const h = this.level.hazards[hIdx];
+          if (ef.hitHazardIds.includes(h.id)) continue;
+          const hoverY = h.y + Math.sin(this.simTime * 4 + h.phase) * 4;
+          const closestX = Math.max(hitRect.left, Math.min(h.x, hitRect.right));
+          const closestY = Math.max(hitRect.top, Math.min(hoverY, hitRect.bottom));
+          const dx = h.x - closestX;
+          const dy = hoverY - closestY;
+          if (dx * dx + dy * dy <= (h.radius + 8) * (h.radius + 8)) {
+            ef.hitHazardIds.push(h.id);
+            this.level.hazards.splice(hIdx, 1);
+            this.defeatedHazards++;
+            this.score += 120;
+            this.energy = Math.min(this.maxEnergy, this.energy + 8);
+            this.hitstopTimer = 0.03;
+            this.triggerShake(0.14, 4);
+            gameAudio.playIceShatter();
+            this.spawnDustBurst(h.x, hoverY, 16, '#7dd3fc');
+            this.emitHudSnapshot();
+          }
+        }
+
+        // Hit Stone Golem Boss respecting hitCooldown
+        if (
+          this.boss &&
+          this.boss.anim !== 'defeat' &&
+          !ef.bossHitApplied &&
+          this.iceBossHitCooldown <= 0
+        ) {
+          const bossDir: 1 | -1 = this.boss.facing === 'right' ? 1 : -1;
+          const hurtRect = this.getScaledBossBox(
+            this.boss.x,
+            this.boss.y,
+            bossDir,
+            this.sprites.golem.config.hurtbox,
+          );
+          if (
+            hitRect.right > hurtRect.left &&
+            hitRect.left < hurtRect.right &&
+            hitRect.bottom > hurtRect.top &&
+            hitRect.top < hurtRect.bottom
+          ) {
+            ef.bossHitApplied = true;
+            this.iceBossHitCooldown = 0.22;
+            const iceDmg = ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16;
+            this.boss.hp = Math.max(0, this.boss.hp - iceDmg);
+            this.boss.hurtFlashTimer = 0.24;
+            this.score += 65;
+            this.energy = Math.min(this.maxEnergy, this.energy + 6);
+            this.hitstopTimer = 0.045;
+            this.triggerShake(0.22, 6);
+            gameAudio.playIceShatter();
+
+            const impactX = Math.max(hurtRect.left, Math.min(hurtRect.right, ef.x));
+            const impactY = (hurtRect.top + hurtRect.bottom) * 0.55;
+            this.spawnDustBurst(impactX, impactY, 18, '#bae6fd');
+
+            if (this.boss.hp <= 0) {
+              this.setBossAnim(this.boss, 'defeat');
+              this.boss.vx = 0;
+              this.bossProjectiles = [];
+              this.defeatedHazards++;
+              this.score += 500;
+              this.energy = Math.min(this.maxEnergy, this.energy + 25);
+              this.triggerShake(0.36, 8);
+              this.spawnDustBurst(this.boss.x, this.boss.y - 60 * GOLEM_SCALE, 26, '#7dd3fc');
+              gameAudio.setBgmMode('silent');
+            } else if (
+              (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
+              this.boss.staggerCooldown <= 0
+            ) {
+              this.setBossAnim(this.boss, 'hurt');
+              this.boss.staggerCooldown = 1.4;
+            }
+            this.emitHudSnapshot();
+          }
+        }
+      }
+
+      if (ef.elapsedMs >= ef.durationMs) {
+        this.iceEffects.splice(i, 1);
+      }
+    }
+  }
+
   private updateFinalAttackCombat(dt: number) {
     if (this.finalAttackHitCooldown > 0) {
       this.finalAttackHitCooldown = Math.max(0, this.finalAttackHitCooldown - dt);
@@ -1168,6 +1424,35 @@ export class GameEngine {
 
   private updateAnimation(dt: number) {
     const animName = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
+
+    if (animName === 'seranganEs') {
+      const iceCfg = this.sprites.iceAttack.config;
+      const totalFrames = this.sprites.iceAttack.characterFrames.length || 1;
+      if (this.debugOpts.manualMode && this.debugOpts.pausedAnim) {
+        this.frameIndex = Math.max(0, Math.min(totalFrames - 1, this.debugOpts.manualFrameIndex));
+        return;
+      }
+
+      this.iceAttackElapsedMs += dt * 1000;
+      const durMs = this.iceAttackDurationsMs[this.iceAttackFrame] ?? 180;
+
+      if (this.iceAttackElapsedMs >= durMs) {
+        this.iceAttackElapsedMs -= durMs;
+        if (this.iceAttackFrame < totalFrames - 1) {
+          this.iceAttackFrame++;
+          this.frameIndex = this.iceAttackFrame;
+          this.applyIceAttackFrameEvents(this.iceAttackFrame);
+        } else if (this.debugOpts.manualMode) {
+          this.frameIndex = totalFrames - 1;
+        } else {
+          this.iceAttackActive = false;
+          const nextAnim = (iceCfg.character.next as AnimationName | undefined) ?? 'idle';
+          this.setAnimation(this.grounded ? nextAnim : 'lompat');
+          this.emitHudSnapshot();
+        }
+      }
+      return;
+    }
 
     if (animName === 'finalAttack') {
       const faCfg = this.sprites.finalAttack.config;
@@ -1480,7 +1765,12 @@ export class GameEngine {
         }
       } else {
         boss.defeatHoldTimer += dt;
-        if (boss.defeatHoldTimer >= 0.65 && !this.finalAttackActive && !boss.defeatFinished) {
+        if (
+          boss.defeatHoldTimer >= 0.65 &&
+          !this.finalAttackActive &&
+          !this.iceAttackActive &&
+          !boss.defeatFinished
+        ) {
           boss.defeatFinished = true;
           this.spawnDustBurst(boss.x, boss.y - 40, 26, '#ffd95e');
           this.triggerFinishOverlay();
@@ -1786,7 +2076,7 @@ export class GameEngine {
     ctx.imageSmoothingEnabled = false;
 
     // Solid sky backdrop ensures zero exposed edges during extreme zoom-out or camera shake
-    ctx.fillStyle = '#58a4e6';
+    ctx.fillStyle = this.art.theme.skyBands[0];
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     let shakeX = 0;
@@ -1826,11 +2116,12 @@ export class GameEngine {
     if (this.level.isBossLevel && this.camZoom < 0.99) {
       const arenaGround = this.level.platforms[0];
       if (arenaGround) {
-        drawPlatform(ctx, { ...arenaGround, id: 'arena_ext_l', x: -360, w: 360 }, this.camX);
+        drawPlatform(ctx, { ...arenaGround, id: 'arena_ext_l', x: -360, w: 360 }, this.camX, this.art.theme);
         drawPlatform(
           ctx,
           { ...arenaGround, id: 'arena_ext_r', x: this.level.worldWidth, w: 360 },
           this.camX,
+          this.art.theme,
         );
       }
     }
@@ -1846,12 +2137,12 @@ export class GameEngine {
     // 3. Platforms & Stone Stairs & Low Archways
     for (const plat of this.level.platforms) {
       if (plat.x + plat.w >= this.camX - 320 && plat.x <= this.camX + this.viewW + 320) {
-        drawPlatform(ctx, plat, this.camX);
+        drawPlatform(ctx, plat, this.camX, this.art.theme);
       }
     }
 
     // 4. Pixel Flowers along grass tops
-    drawFlowers(ctx, this.level.flowers, this.camX, this.simTime);
+    drawFlowers(ctx, this.level.flowers, this.camX, this.simTime, this.art.theme);
 
     // 5. Checkpoints glow runes
     for (const cp of this.level.checkpoints) {
@@ -1892,6 +2183,7 @@ export class GameEngine {
 
     // 7. Player Sprite (exact pivot placement + horizontal flip around pivot)
     this.drawPlayer(ctx);
+    this.drawIceEffects(ctx);
 
     // 7b. Fireball Projectiles, Boss Projectiles & Explosions
     this.drawProjectiles(ctx);
@@ -2044,29 +2336,81 @@ export class GameEngine {
     }
   }
 
+  private drawIceEffects(ctx: CanvasRenderingContext2D) {
+    if (this.iceEffects.length === 0) return;
+    const iceCfg = this.sprites.iceAttack.config;
+    const scale = PLAYER_SCALE * (iceCfg.meta.suggestedScale || 1);
+    const efW = Math.round(iceCfg.effects.frameWidth * scale);
+    const efH = Math.round(iceCfg.effects.frameHeight * scale);
+    const efPivX = Math.round(iceCfg.effects.pivot[0] * scale);
+    const efPivY = Math.round(iceCfg.effects.pivot[1] * scale);
+
+    for (const ef of this.iceEffects) {
+      const frameCanvas = this.sprites.iceAttack.effectFrames[ef.effect];
+      if (!frameCanvas) continue;
+      const sx = Math.round(ef.x - this.camX);
+      const sy = Math.round(ef.y);
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      if (ef.dir === -1) {
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(frameCanvas, -efPivX, -efPivY, efW, efH);
+      ctx.restore();
+
+      if (this.debugOpts.showHitbox) {
+        const box = this.getIceEffectWorldHitbox(ef);
+        if (box) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.fillRect(
+            Math.round(box.left - this.camX),
+            Math.round(box.top),
+            Math.round(box.width),
+            Math.round(box.height),
+          );
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(
+            Math.round(box.left - this.camX),
+            Math.round(box.top),
+            Math.round(box.width),
+            Math.round(box.height),
+          );
+        }
+      }
+    }
+  }
+
   private drawPlayer(ctx: CanvasRenderingContext2D) {
     const animName = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
     const isFinalAttack = animName === 'finalAttack';
+    const isIceAttack = animName === 'seranganEs';
     const isAttack = animName === 'serangan';
     const isCrouchWalk = animName === 'jongkokJalan';
     const faCfg = this.sprites.finalAttack.config;
+    const iceCfg = this.sprites.iceAttack.config;
     const attackCfg = this.sprites.attack.config;
     const cwCfg = this.sprites.crouchWalk.config;
     const scale = isFinalAttack
       ? PLAYER_SCALE * (faCfg.meta.suggestedScale || 1)
-      : isAttack
-        ? attackCfg.skala * PLAYER_SCALE
-        : isCrouchWalk
-          ? cwCfg.skala * PLAYER_SCALE
-          : PLAYER_SCALE;
+      : isIceAttack
+        ? PLAYER_SCALE * (iceCfg.meta.suggestedScale || 1)
+        : isAttack
+          ? attackCfg.skala * PLAYER_SCALE
+          : isCrouchWalk
+            ? cwCfg.skala * PLAYER_SCALE
+            : PLAYER_SCALE;
 
     const activeFrames = isFinalAttack
       ? this.sprites.finalAttack.frames
-      : isAttack
-        ? this.sprites.attack.seranganFrames
-        : isCrouchWalk
-          ? this.sprites.crouchWalk.frames
-          : this.sprites.frames[animName];
+      : isIceAttack
+        ? this.sprites.iceAttack.characterFrames
+        : isAttack
+          ? this.sprites.attack.seranganFrames
+          : isCrouchWalk
+            ? this.sprites.crouchWalk.frames
+            : this.sprites.frames[animName];
     const safeIdx = Math.max(0, Math.min(activeFrames.length - 1, this.frameIndex));
     const frameCanvas = activeFrames[safeIdx] ?? activeFrames[0];
 
@@ -2074,46 +2418,61 @@ export class GameEngine {
 
     const rawPivot = isFinalAttack
       ? faCfg.meta.pivot
-      : isAttack
-        ? attackCfg.serangan.pivot
-        : isCrouchWalk
-          ? cwCfg.pivot
-          : this.sprites.config.pivot;
+      : isIceAttack
+        ? iceCfg.character.pivot
+        : isAttack
+          ? attackCfg.serangan.pivot
+          : isCrouchWalk
+            ? cwCfg.pivot
+            : this.sprites.config.pivot;
     const rawW = isFinalAttack
       ? faCfg.meta.frameWidth
-      : isAttack
-        ? attackCfg.serangan.lebarFrame
-        : isCrouchWalk
-          ? cwCfg.lebarFrame
-          : this.sprites.config.frameWidth;
+      : isIceAttack
+        ? iceCfg.character.frameWidth
+        : isAttack
+          ? attackCfg.serangan.lebarFrame
+          : isCrouchWalk
+            ? cwCfg.lebarFrame
+            : this.sprites.config.frameWidth;
     const rawH = isFinalAttack
       ? faCfg.meta.frameHeight
-      : isAttack
-        ? attackCfg.serangan.tinggiFrame
-        : isCrouchWalk
-          ? cwCfg.tinggiFrame
-          : this.sprites.config.frameHeight;
+      : isIceAttack
+        ? iceCfg.character.frameHeight
+        : isAttack
+          ? attackCfg.serangan.tinggiFrame
+          : isCrouchWalk
+            ? cwCfg.tinggiFrame
+            : this.sprites.config.frameHeight;
 
     const pivotX = Math.round(rawPivot[0] * scale);
     const pivotY = Math.round(rawPivot[1] * scale);
     const drawW = Math.round(rawW * scale);
     const drawH = Math.round(rawH * scale);
 
+    const bodyOffsetY = isIceAttack
+      ? Math.round((iceCfg.character.bodyOffsetY?.[String(safeIdx)] ?? 0) * scale)
+      : 0;
+
     const screenX = Math.round(this.px - this.camX);
     const screenY = Math.round(this.py);
+    const drawScreenY = screenY + bodyOffsetY;
 
     // Subtle ground shadow directly under pivot
     if (this.grounded) {
       ctx.fillStyle = 'rgba(18, 28, 22, 0.34)';
-      ctx.fillRect(screenX - 15, screenY - 2, 30, 4);
+      const shadowW = bodyOffsetY < -20 ? 20 : 30;
+      ctx.fillRect(screenX - Math.round(shadowW / 2), screenY - 2, shadowW, 4);
     }
 
-    // Blink on invulnerability (keep player solid during Final Attack spectacle)
+    // Blink on invulnerability (keep player solid during Final Attack & Ice Attack spectacle)
     const blinkHide =
-      !this.finalAttackActive && this.invulnTimer > 0 && Math.floor(this.invulnTimer * 16) % 2 === 0;
+      !this.finalAttackActive &&
+      !this.iceAttackActive &&
+      this.invulnTimer > 0 &&
+      Math.floor(this.invulnTimer * 16) % 2 === 0;
     if (!blinkHide) {
       ctx.save();
-      ctx.translate(screenX, screenY);
+      ctx.translate(screenX, drawScreenY);
       if (this.facing === 'left') {
         ctx.scale(-1, 1);
       }
@@ -2173,12 +2532,12 @@ export class GameEngine {
 
     if (this.debugOpts.showPivot) {
       const boxX = this.facing === 'right' ? screenX - pivotX : screenX - (drawW - pivotX);
-      const boxY = screenY - pivotY;
+      const boxY = drawScreenY - pivotY;
 
       // Frame Boundary
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = isAttack ? '#fb923c' : '#38bdf8';
+      ctx.strokeStyle = isIceAttack ? '#38bdf8' : isAttack ? '#fb923c' : '#38bdf8';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(boxX, boxY, drawW, drawH);
       ctx.restore();
@@ -2189,10 +2548,10 @@ export class GameEngine {
 
       // Pivot crosshair
       ctx.fillStyle = '#f43f5e';
-      ctx.fillRect(screenX - 10, screenY - 1, 20, 2);
-      ctx.fillRect(screenX - 1, screenY - 10, 2, 20);
+      ctx.fillRect(screenX - 10, drawScreenY - 1, 20, 2);
+      ctx.fillRect(screenX - 1, drawScreenY - 10, 2, 20);
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(screenX - 2, screenY - 2, 4, 4);
+      ctx.fillRect(screenX - 2, drawScreenY - 2, 4, 4);
 
       // If attack animation, also show scaled projectile spawn offset
       if (isAttack) {
@@ -2206,10 +2565,10 @@ export class GameEngine {
 
       // Label tag
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.fillRect(screenX + 12, screenY - 24, 124, 18);
+      ctx.fillRect(screenX + 12, drawScreenY - 24, 124, 18);
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 11px "JetBrains Mono", monospace';
-      ctx.fillText(`PIVOT [${pivotX},${pivotY}]`, screenX + 16, screenY - 11);
+      ctx.fillText(`PIVOT [${pivotX},${pivotY}]`, screenX + 16, drawScreenY - 11);
     }
   }
 
@@ -2237,81 +2596,102 @@ export class GameEngine {
             defeated: this.boss.anim === 'defeat',
           }
         : null,
+      iceAttackAvailable: this.canTriggerIceAttack(),
+      iceAttackActive: this.iceAttackActive,
+      iceAttackCooldown: Number(this.iceAttackCooldown.toFixed(1)),
+      iceAttackMaxCooldown: ICE_ATTACK_COOLDOWN_SEC,
       finalAttackAvailable: this.canTriggerFinalAttack(),
       finalAttackActive: this.finalAttackActive,
+      attackLocked: this.isActionInputLocked(),
     });
   }
 
   private emitDebugSnapshot() {
     const anim = this.debugOpts.manualMode ? this.debugOpts.forcedAnim : this.currentAnim;
     const isFinalAttack = anim === 'finalAttack';
+    const isIceAttack = anim === 'seranganEs';
     const isAttack = anim === 'serangan';
     const isCrouchWalk = anim === 'jongkokJalan';
     const faCfg = this.sprites.finalAttack.config;
+    const iceCfg = this.sprites.iceAttack.config;
     const attackCfg = this.sprites.attack.config;
     const sDef = attackCfg.serangan;
     const cwCfg = this.sprites.crouchWalk.config;
     const cwAnim = cwCfg.animasi.jongkokJalan;
     const baseDef =
-      !isFinalAttack && !isAttack && !isCrouchWalk ? this.sprites.config.animations[anim] : null;
+      !isFinalAttack && !isIceAttack && !isAttack && !isCrouchWalk
+        ? this.sprites.config.animations[anim]
+        : null;
     const scale = isFinalAttack
       ? PLAYER_SCALE * (faCfg.meta.suggestedScale || 1)
-      : isAttack
-        ? attackCfg.skala * PLAYER_SCALE
-        : isCrouchWalk
-          ? cwCfg.skala * PLAYER_SCALE
-          : PLAYER_SCALE;
+      : isIceAttack
+        ? PLAYER_SCALE * (iceCfg.meta.suggestedScale || 1)
+        : isAttack
+          ? attackCfg.skala * PLAYER_SCALE
+          : isCrouchWalk
+            ? cwCfg.skala * PLAYER_SCALE
+            : PLAYER_SCALE;
 
     const totalFrames = isFinalAttack
       ? this.sprites.finalAttack.frames.length
-      : isAttack
-        ? sDef.frames.length
-        : isCrouchWalk
-          ? this.sprites.crouchWalk.frames.length
-          : baseDef!.frames;
+      : isIceAttack
+        ? this.sprites.iceAttack.characterFrames.length
+        : isAttack
+          ? sDef.frames.length
+          : isCrouchWalk
+            ? this.sprites.crouchWalk.frames.length
+            : baseDef!.frames;
     const durMs = isFinalAttack
       ? (this.finalAttackDurationsMs[this.frameIndex] ?? 240)
-      : isAttack
-        ? (sDef.frames[this.frameIndex]?.durasiMs ?? 120)
-        : isCrouchWalk
-          ? Math.round(1000 / cwAnim.fps)
-          : Math.round(1000 / baseDef!.fps);
-    const fps = isFinalAttack
+      : isIceAttack
+        ? (this.iceAttackDurationsMs[this.frameIndex] ?? 180)
+        : isAttack
+          ? (sDef.frames[this.frameIndex]?.durasiMs ?? 120)
+          : isCrouchWalk
+            ? Math.round(1000 / cwAnim.fps)
+            : Math.round(1000 / baseDef!.fps);
+    const fps = isFinalAttack || isIceAttack || isAttack
       ? Math.round(1000 / durMs)
-      : isAttack
-        ? Math.round(1000 / durMs)
-        : isCrouchWalk
-          ? cwAnim.fps
-          : baseDef!.fps;
+      : isCrouchWalk
+        ? cwAnim.fps
+        : baseDef!.fps;
     const loop = isFinalAttack
       ? faCfg.animation.loop
-      : isAttack
-        ? sDef.loop
-        : isCrouchWalk
-          ? cwAnim.loop
-          : baseDef!.loop;
+      : isIceAttack
+        ? iceCfg.character.loop
+        : isAttack
+          ? sDef.loop
+          : isCrouchWalk
+            ? cwAnim.loop
+            : baseDef!.loop;
 
     const rawPivot = isFinalAttack
       ? faCfg.meta.pivot
-      : isAttack
-        ? sDef.pivot
-        : isCrouchWalk
-          ? cwCfg.pivot
-          : this.sprites.config.pivot;
+      : isIceAttack
+        ? iceCfg.character.pivot
+        : isAttack
+          ? sDef.pivot
+          : isCrouchWalk
+            ? cwCfg.pivot
+            : this.sprites.config.pivot;
     const rawW = isFinalAttack
       ? faCfg.meta.frameWidth
-      : isAttack
-        ? sDef.lebarFrame
-        : isCrouchWalk
-          ? cwCfg.lebarFrame
-          : this.sprites.config.frameWidth;
+      : isIceAttack
+        ? iceCfg.character.frameWidth
+        : isAttack
+          ? sDef.lebarFrame
+          : isCrouchWalk
+            ? cwCfg.lebarFrame
+            : this.sprites.config.frameWidth;
     const rawH = isFinalAttack
       ? faCfg.meta.frameHeight
-      : isAttack
-        ? sDef.tinggiFrame
-        : isCrouchWalk
-          ? cwCfg.tinggiFrame
-          : this.sprites.config.frameHeight;
+      : isIceAttack
+        ? iceCfg.character.frameHeight
+        : isAttack
+          ? sDef.tinggiFrame
+          : isCrouchWalk
+            ? cwCfg.tinggiFrame
+            : this.sprites.config.frameHeight;
 
     this.callbacks.onDebugUpdate({
       loopCount: this.loopCount,

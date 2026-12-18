@@ -2,13 +2,16 @@ import type {
   AttackFrameDef,
   FinalAttackConfig,
   GolemJsonConfig,
+  IceEffectName,
   JongkokJalanConfig,
   LoadedAttackAssets,
   LoadedCrouchWalkAssets,
   LoadedFinalAttackAssets,
   LoadedGolemAssets,
+  LoadedIceAttackAssets,
   LoadedSpriteAssets,
   SeranganConfig,
+  SeranganEsConfig,
   SpriteConfig,
 } from '../types/game';
 
@@ -57,6 +60,21 @@ const BOLA_API_IMAGE_CANDIDATES = [
   resolveAssetUrl('assets/aistudio/bola_api.png'),
   resolveAssetUrl('assets/bola_api.png'),
   resolveAssetUrl('bola_api.png'),
+];
+
+const SERANGAN_ES_CONFIG_URL = resolveAssetUrl('assets/aistudio/serangan_es_7343e5ae.json');
+
+const ES_KARAKTER_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/es_karakter_f9563ef5.png'),
+  resolveAssetUrl('assets/aistudio/es_karakter.png'),
+  resolveAssetUrl('assets/es_karakter.png'),
+  resolveAssetUrl('es_karakter.png'),
+];
+
+const ES_EFEK_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/es_efek.png'),
+  resolveAssetUrl('assets/es_efek.png'),
+  resolveAssetUrl('es_efek.png'),
 ];
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -647,6 +665,235 @@ async function loadFinalAttackAssets(): Promise<LoadedFinalAttackAssets> {
   };
 }
 
+function hasOpaqueWhiteCorner(canvas: HTMLCanvasElement): boolean {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const w = canvas.width;
+  const h = canvas.height;
+  const corners: Array<[number, number]> = [
+    [0, 0],
+    [w - 1, 0],
+    [0, h - 1],
+    [w - 1, h - 1],
+  ];
+  for (const [cx, cy] of corners) {
+    const px = ctx.getImageData(cx, cy, 1, 1).data;
+    if (px[3] > 16 && isNearWhite(px[0], px[1], px[2], px[3])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Generates crisp pixel-art ice eruption spikes and shatter shards matching
+ * serangan_es_7343e5ae.json (384x208 cells, pivot [24, 200]) when es_efek.png
+ * is absent from the workspace.
+ */
+function buildProceduralEsEfekSheet(cfg: SeranganEsConfig): HTMLCanvasElement {
+  const frameW = cfg.effects.frameWidth; // 384
+  const frameH = cfg.effects.frameHeight; // 208
+  const [pivX, pivY] = cfg.effects.pivot; // [24, 200]
+  const sheet = document.createElement('canvas');
+  sheet.width = frameW * 4;
+  sheet.height = frameH * 2;
+  const ctx = sheet.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  const snap4 = (n: number) => Math.round(n / 4) * 4;
+
+  const drawCrystalSpike = (
+    ox: number,
+    oy: number,
+    baseX: number,
+    baseY: number,
+    halfW: number,
+    height: number,
+    tilt = 0,
+  ) => {
+    for (let dy = 0; dy <= height; dy += 4) {
+      const t = dy / Math.max(4, height);
+      const currHalf = Math.max(2, Math.round(halfW * (1 - t * 0.92)));
+      const rowY = baseY - dy;
+      const tipShift = Math.round(tilt * t);
+      const leftX = snap4(baseX - currHalf + tipShift);
+      const totalW = Math.max(4, snap4(currHalf * 2));
+
+      // Dark glacial outline & core
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(ox + leftX - 4, oy + rowY, totalW + 8, 4);
+
+      // Shadowed right facet
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(ox + leftX, oy + rowY, totalW, 4);
+
+      // Bright mid-cyan left facet
+      const litW = Math.max(4, snap4(totalW * 0.58));
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox + leftX, oy + rowY, litW, 4);
+
+      // Specular ice highlight ridge
+      const hiW = Math.max(4, snap4(totalW * 0.28));
+      ctx.fillStyle = t > 0.72 ? '#f0f9ff' : '#bae6fd';
+      ctx.fillRect(ox + leftX + 4, oy + rowY, hiW, 4);
+    }
+
+    // Crisp frost base rim
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(ox + snap4(baseX - halfW - 4), oy + baseY - 4, snap4(halfW * 2 + 8), 4);
+  };
+
+  const drawFrostGround = (ox: number, oy: number, startX: number, width: number) => {
+    ctx.fillStyle = '#075985';
+    ctx.fillRect(ox + snap4(startX - 4), oy + pivY - 4, snap4(width + 8), 8);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(ox + snap4(startX), oy + pivY - 4, snap4(width), 4);
+    for (let x = 0; x < width; x += 24) {
+      ctx.fillStyle = '#f0f9ff';
+      ctx.fillRect(ox + snap4(startX + x), oy + pivY - 8, 8, 4);
+    }
+  };
+
+  // Frame 0: duri_kecil (x=0, y=0) — aligns with hitbox x:+10..+82, height:62
+  {
+    const def = cfg.effects.frames.duri_kecil;
+    drawFrostGround(def.x, def.y, pivX + 8, 76);
+    drawCrystalSpike(def.x, def.y, pivX + 34, pivY, 16, 48, -4);
+    drawCrystalSpike(def.x, def.y, pivX + 60, pivY, 18, 62, 6);
+  }
+
+  // Frame 1: duri_sedang (x=384, y=0) — aligns with hitbox x:+10..+209, height:84
+  {
+    const def = cfg.effects.frames.duri_sedang;
+    drawFrostGround(def.x, def.y, pivX + 8, 200);
+    drawCrystalSpike(def.x, def.y, pivX + 38, pivY, 18, 60, -4);
+    drawCrystalSpike(def.x, def.y, pivX + 94, pivY, 24, 84, 6);
+    drawCrystalSpike(def.x, def.y, pivX + 150, pivY, 22, 72, 10);
+    drawCrystalSpike(def.x, def.y, pivX + 190, pivY, 16, 52, 12);
+  }
+
+  // Frame 2: duri_besar (x=768, y=0) — aligns with hitbox x:+10..+272, height:126
+  {
+    const def = cfg.effects.frames.duri_besar;
+    drawFrostGround(def.x, def.y, pivX + 6, 268);
+    drawCrystalSpike(def.x, def.y, pivX + 36, pivY, 20, 76, -6);
+    drawCrystalSpike(def.x, def.y, pivX + 92, pivY, 26, 108, 4);
+    drawCrystalSpike(def.x, def.y, pivX + 156, pivY, 32, 126, 10);
+    drawCrystalSpike(def.x, def.y, pivX + 216, pivY, 24, 96, 14);
+    drawCrystalSpike(def.x, def.y, pivX + 256, pivY, 16, 68, 16);
+  }
+
+  // Frame 3: pecahan (x=1152, y=0) — ice shatter burst shards & frost mist
+  {
+    const def = cfg.effects.frames.pecahan;
+    drawFrostGround(def.x, def.y, pivX + 12, 220);
+    const shards = [
+      [34, -44, 12, 16, '#7dd3fc'],
+      [68, -92, 16, 12, '#bae6fd'],
+      [98, -64, 12, 20, '#38bdf8'],
+      [130, -118, 16, 16, '#f0f9ff'],
+      [164, -84, 20, 12, '#7dd3fc'],
+      [196, -104, 12, 16, '#e0f2fe'],
+      [226, -54, 16, 12, '#38bdf8'],
+      [114, -28, 12, 12, '#0284c7'],
+      [182, -32, 16, 12, '#0284c7'],
+      [54, -18, 8, 8, '#f0f9ff'],
+      [246, -24, 12, 8, '#bae6fd'],
+    ] as const;
+    for (const [sx, sy, sw, sh, col] of shards) {
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(def.x + pivX + sx - 4, def.y + pivY + sy - 4, sw + 8, sh + 8);
+      ctx.fillStyle = col;
+      ctx.fillRect(def.x + pivX + sx, def.y + pivY + sy, sw, sh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(def.x + pivX + sx, def.y + pivY + sy, Math.max(4, sw / 2), 4);
+    }
+  }
+
+  // Row 2 elements (elemen_duri_kecil, elemen_duri_besar, elemen_serpihan)
+  {
+    const d1 = cfg.effects.frames.elemen_duri_kecil;
+    drawCrystalSpike(d1.x, d1.y, pivX + 44, pivY, 18, 72, 4);
+    const d2 = cfg.effects.frames.elemen_duri_besar;
+    drawCrystalSpike(d2.x, d2.y, pivX + 76, pivY, 32, 128, 8);
+    const d3 = cfg.effects.frames.elemen_serpihan;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(d3.x + pivX + 24, d3.y + pivY - 40, 16, 16);
+    ctx.fillStyle = '#f0f9ff';
+    ctx.fillRect(d3.x + pivX + 52, d3.y + pivY - 64, 12, 12);
+  }
+
+  return sheet;
+}
+
+async function loadIceAttackAssets(): Promise<LoadedIceAttackAssets> {
+  const cfg = await fetch(SERANGAN_ES_CONFIG_URL).then((r) => {
+    if (!r.ok) throw new Error(`Gagal memuat konfigurasi serangan_es: ${r.status}`);
+    return r.json() as Promise<SeranganEsConfig>;
+  });
+
+  const charImg = await loadFirstAvailableImage(ES_KARAKTER_IMAGE_CANDIDATES);
+  if (!charImg) {
+    throw new Error('Gagal memuat sprite sheet es_karakter.png.');
+  }
+
+  const efekImg = await loadFirstAvailableImage(ES_EFEK_IMAGE_CANDIDATES);
+  const usingFallbackEffects = !efekImg;
+  const efekSource = efekImg ?? buildProceduralEsEfekSheet(cfg);
+
+  // Slice character frames in sequence order (0..9)
+  const charFw = cfg.character.frameWidth;
+  const charFh = cfg.character.frameHeight;
+  const characterFrames: HTMLCanvasElement[] = cfg.character.sequence.map((seq) => {
+    const def = cfg.characterFrames[seq.name];
+    const fw = def?.width || charFw;
+    const fh = def?.height || charFh;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx && def) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      ctx.drawImage(charImg, def.x, def.y, fw, fh, 0, 0, fw, fh);
+      if (hasOpaqueWhiteCorner(c)) {
+        stripExteriorWhiteBackground(c);
+      }
+    }
+    return c;
+  });
+
+  // Slice effect frames
+  const efFw = cfg.effects.frameWidth;
+  const efFh = cfg.effects.frameHeight;
+  const effectFrames = {} as Record<IceEffectName, HTMLCanvasElement>;
+  (Object.keys(cfg.effects.frames) as IceEffectName[]).forEach((name) => {
+    const def = cfg.effects.frames[name];
+    const fw = def.width || efFw;
+    const fh = def.height || efFh;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      ctx.drawImage(efekSource, def.x, def.y, fw, fh, 0, 0, fw, fh);
+      if (!usingFallbackEffects && hasOpaqueWhiteCorner(c)) {
+        stripExteriorWhiteBackground(c);
+      }
+    }
+    effectFrames[name] = c;
+  });
+
+  return {
+    config: cfg,
+    characterFrames,
+    effectFrames,
+    usingFallbackEffects,
+  };
+}
+
 export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
   const [
     configRes,
@@ -655,6 +902,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     crouchWalkAssets,
     golemAssets,
     finalAttackAssets,
+    iceAttackAssets,
     creatorLogoCanvas,
   ] = await Promise.all([
     fetch(CONFIG_URL).then((r) => {
@@ -666,6 +914,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     loadCrouchWalkAssets(),
     loadGolemAssets(),
     loadFinalAttackAssets(),
+    loadIceAttackAssets(),
     loadCreatorLogoPixelArt(),
   ]);
 
@@ -715,6 +964,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     crouchWalk: crouchWalkAssets,
     golem: golemAssets,
     finalAttack: finalAttackAssets,
+    iceAttack: iceAttackAssets,
     creatorLogoCanvas,
   };
 }

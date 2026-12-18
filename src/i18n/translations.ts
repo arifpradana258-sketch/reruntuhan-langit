@@ -85,6 +85,9 @@ export interface TranslationStrings {
   crouchLabel: string;
   jumpLabel: string;
   attackLabel: string;
+  iceAttackBtn: string;
+  iceAttackAria: string;
+  iceReadyLabel: string;
   finalAttackBtn: string;
   finalAttackAria: string;
   // Debug Panel
@@ -120,7 +123,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameSubtitle:
       'Jelajahi padang reruntuhan kuno, lompati pulau melayang, dan kumpulkan relik langit menuju altar suci.',
     startGame: 'MULAI BERMAIN',
-    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Serang · Esc Jeda',
+    controlsHint: 'A/D Gerak · W/Space Lompat · S Jongkok · J/Z Api · R/Q Es · Esc Jeda',
     createdBy: 'Dibuat oleh',
     regionWord: 'Wilayah',
     relicsLabel: 'Relik',
@@ -173,6 +176,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     crouchLabel: 'Jongkok',
     jumpLabel: 'Lompat',
     attackLabel: 'Serang',
+    iceAttackBtn: 'Serangan Es',
+    iceAttackAria: 'Serangan Es (R atau Q)',
+    iceReadyLabel: 'SIAP',
     finalAttackBtn: 'Serangan Akhir',
     finalAttackAria: 'Serangan Akhir (F atau E)',
     debugPanelTitle: 'Uji Animasi & Wilayah',
@@ -205,7 +211,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     gameSubtitle:
       'Explore ancient sky-swept ruins, leap across floating islands, and gather sky relics toward the sacred altar.',
     startGame: 'START GAME',
-    controlsHint: 'A/D Move · W/Space Jump · S Crouch · J/Z Attack · Esc Pause',
+    controlsHint: 'A/D Move · W/Space Jump · S Crouch · J/Z Fire · R/Q Ice · Esc Pause',
     createdBy: 'Created by',
     regionWord: 'Region',
     relicsLabel: 'Relics',
@@ -258,6 +264,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     crouchLabel: 'Crouch',
     jumpLabel: 'Jump',
     attackLabel: 'Attack',
+    iceAttackBtn: 'Ice Attack',
+    iceAttackAria: 'Ice Attack (R or Q)',
+    iceReadyLabel: 'READY',
     finalAttackBtn: 'Final Attack',
     finalAttackAria: 'Final Attack (F or E)',
     debugPanelTitle: 'Sprite & Region Lab',

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Flame } from 'lucide-react';
+import { Flame, Snowflake } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameOverlays } from './components/GameOverlays';
 import { LevelSelectModal } from './components/LevelSelectModal';
@@ -38,8 +38,13 @@ const INITIAL_HUD: HudSnapshot = {
   checkpointIndex: 0,
   defeatedHazards: 0,
   boss: null,
+  iceAttackAvailable: true,
+  iceAttackActive: false,
+  iceAttackCooldown: 0,
+  iceAttackMaxCooldown: 5.0,
   finalAttackAvailable: false,
   finalAttackActive: false,
+  attackLocked: false,
 };
 
 export default function App() {
@@ -285,6 +290,14 @@ export default function App() {
       }
 
       const st = engine.getState();
+      if ((e.code === 'KeyR' || e.code === 'KeyQ') && st === 'PLAYING') {
+        if (engine.canTriggerIceAttack()) {
+          e.preventDefault();
+          engine.triggerIceAttack();
+        }
+        return;
+      }
+
       if ((e.code === 'KeyF' || e.code === 'KeyE') && st === 'PLAYING') {
         if (engine.canTriggerFinalAttack()) {
           e.preventDefault();
@@ -398,6 +411,11 @@ export default function App() {
     [],
   );
 
+  const handleTriggerIceAttack = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.triggerIceAttack();
+  }, []);
+
   const handleTriggerFinalAttack = useCallback(() => {
     gameAudio.unlock();
     engineRef.current?.triggerFinalAttack();
@@ -467,22 +485,64 @@ export default function App() {
         />
       )}
 
-      {/* On-Screen Touch Controls (or compact Attack button on desktop) */}
+      {/* On-Screen Touch Controls (or compact Attack bar on desktop) */}
       {ready && gameState === 'PLAYING' && showTouchControls ? (
-        <TouchControls key={hud.loopCount} lang={lang} onAction={handleTouchAction} />
+        <>
+          <TouchControls
+            key={hud.loopCount}
+            lang={lang}
+            attackLocked={hud.attackLocked}
+            onAction={handleTouchAction}
+          />
+          <div className="pointer-events-none fixed right-4 bottom-[86px] sm:right-6 sm:bottom-28 z-25">
+            <button
+              type="button"
+              disabled={!hud.iceAttackAvailable}
+              aria-label={t.iceAttackAria}
+              onClick={handleTriggerIceAttack}
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0f9ff] transition-opacity ${
+                hud.iceAttackAvailable
+                  ? 'border-2 border-[#bae6fd] bg-[#0284c7] shadow-[0_3px_0_#0c4a6e] hover:bg-[#0ea5e9] active:translate-y-0.5'
+                  : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
+              }`}
+            >
+              {hud.iceAttackCooldown > 0 && hud.iceAttackMaxCooldown > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#38bdf8]/25 transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, ((hud.iceAttackMaxCooldown - hud.iceAttackCooldown) / hud.iceAttackMaxCooldown) * 100))}%`,
+                  }}
+                />
+              ) : null}
+              <Snowflake className="relative h-4 w-4 text-[#e0f2fe]" />
+              <span className="relative font-pixel text-[9px] uppercase whitespace-nowrap shrink-0">
+                {t.iceAttackBtn}
+              </span>
+              {hud.iceAttackCooldown > 0 ? (
+                <span className="relative font-mono-tabular text-[10px] font-bold text-[#7dd3fc] whitespace-nowrap">
+                  {hud.iceAttackCooldown.toFixed(1)}s
+                </span>
+              ) : null}
+            </button>
+          </div>
+        </>
       ) : null}
 
       {ready && gameState === 'PLAYING' && hud.finalAttackAvailable ? (
         <div
-          className={`pointer-events-none fixed inset-x-0 z-25 flex justify-center px-3 ${
-            showTouchControls ? 'bottom-28 sm:bottom-6' : 'bottom-5'
+          className={`pointer-events-none fixed z-25 flex px-3 ${
+            showTouchControls
+              ? 'left-2 bottom-[86px] sm:inset-x-0 sm:bottom-28 sm:justify-center'
+              : 'inset-x-0 bottom-5 justify-center'
           }`}
         >
           <button
             type="button"
+            disabled={hud.attackLocked}
             aria-label={t.finalAttackAria}
             onClick={handleTriggerFinalAttack}
-            className="pixel-btn pointer-events-auto flex items-center gap-2 border-2 border-[#fff3b0] bg-[#dc2626] px-4 py-2.5 text-[#fff8e1] shadow-[0_4px_0_#7f1d1d] hover:bg-[#ef4444] active:translate-y-0.5"
+            className="pixel-btn pointer-events-auto flex items-center gap-2 border-2 border-[#fff3b0] bg-[#dc2626] px-4 py-2.5 text-[#fff8e1] shadow-[0_4px_0_#7f1d1d] hover:bg-[#ef4444] active:translate-y-0.5 whitespace-nowrap shrink-0"
           >
             <Flame className="h-4 w-4 text-[#ffd866]" />
             <span className="font-pixel text-[11px] tracking-wide uppercase">
@@ -502,15 +562,58 @@ export default function App() {
               {t.controlsHint}
             </span>
           </div>
-          <div className="pointer-events-none fixed right-4 bottom-4 z-20">
+          <div className="pointer-events-none fixed right-4 bottom-4 z-20 flex items-center gap-2.5">
             <button
               type="button"
+              disabled={!hud.iceAttackAvailable}
+              aria-label={t.iceAttackAria}
+              onClick={handleTriggerIceAttack}
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-10 items-center gap-2 px-3.5 text-xs font-bold whitespace-nowrap shrink-0 transition-opacity ${
+                hud.iceAttackAvailable
+                  ? 'border-2 border-[#bae6fd] bg-[#0284c7]/95 text-[#f0f9ff] shadow-[0_3px_0_#0c4a6e] hover:bg-[#0ea5e9] active:translate-y-0.5'
+                  : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
+              }`}
+            >
+              {hud.iceAttackCooldown > 0 && hud.iceAttackMaxCooldown > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#38bdf8]/25 transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, ((hud.iceAttackMaxCooldown - hud.iceAttackCooldown) / hud.iceAttackMaxCooldown) * 100))}%`,
+                  }}
+                />
+              ) : null}
+              <Snowflake className="relative h-4 w-4 text-[#e0f2fe]" />
+              <span className="relative font-pixel text-[10px]">{t.iceAttackBtn}</span>
+              <span
+                className={`relative px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold ${
+                  hud.iceAttackCooldown > 0
+                    ? 'bg-[#0f172a]/70 text-[#7dd3fc]'
+                    : 'bg-[#0c4a6e]/80 text-[#e0f2fe]'
+                }`}
+              >
+                {hud.iceAttackCooldown > 0
+                  ? `${hud.iceAttackCooldown.toFixed(1)}s`
+                  : 'R / Q'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={hud.attackLocked}
               aria-label={t.attackLabel}
               onClick={() => handleTouchAction('attack', true)}
-              className="pixel-btn pointer-events-auto flex items-center gap-1.5 bg-[#c94324]/90 px-4 py-2.5 text-xs font-bold text-[#fff8e1] hover:bg-[#ea580c]"
+              className={`pixel-btn pointer-events-auto flex h-10 items-center gap-1.5 px-4 text-xs font-bold text-[#fff8e1] whitespace-nowrap shrink-0 transition-opacity ${
+                hud.attackLocked
+                  ? 'bg-[#c94324]/45 opacity-55 cursor-not-allowed'
+                  : 'bg-[#c94324]/90 hover:bg-[#ea580c] active:translate-y-0.5'
+              }`}
             >
               <Flame className="h-4 w-4" />
-              <span className="font-pixel text-[10px]">{t.attackLabel} (J/Z)</span>
+              <span className="font-pixel text-[10px]">{t.attackLabel}</span>
+              <span className="bg-[#7c2d12]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#fed7aa]">
+                J / Z
+              </span>
             </button>
           </div>
         </>
