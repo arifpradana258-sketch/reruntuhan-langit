@@ -1,6 +1,7 @@
 import type {
   BiomeId,
   Collectible,
+  EnemyProjectileEntity,
   FlowerPatch,
   Hazard,
   Platform,
@@ -756,6 +757,7 @@ export function drawSkyAndParallax(
   viewW: number,
   viewH: number,
   time: number,
+  layoutSeed = 0,
 ) {
   const theme = art.theme;
 
@@ -770,12 +772,13 @@ export function drawSkyAndParallax(
   });
 
   const skyTopOffset = Math.round(worldOffsetY * 0.45);
+  const seedHash = (layoutSeed >>> 0) % 9973;
 
   // 1b. Starfield / Celestial Disc (Sun, Crescent Moon, or Storm Glow)
   if (theme.starfield) {
     for (let i = 0; i < 42; i++) {
-      const sx = ((i * 197 + 41) % (viewW + 180)) - Math.round((camX * 0.03) % 180);
-      const sy = ((i * 89 + 19) % Math.max(180, Math.round(viewH * 0.48))) + Math.round(skyTopOffset * 0.3);
+      const sx = ((i * 197 + 41 + seedHash * 7) % (viewW + 180)) - Math.round((camX * 0.03) % 180);
+      const sy = ((i * 89 + 19 + seedHash * 3) % Math.max(180, Math.round(viewH * 0.48))) + Math.round(skyTopOffset * 0.3);
       const twinkle = Math.sin(time * 2.6 + i * 1.3) > 0.25;
       ctx.fillStyle = twinkle ? '#ffffff' : '#94b2ff';
       const size = i % 5 === 0 ? 4 : 2;
@@ -784,8 +787,8 @@ export function drawSkyAndParallax(
   }
 
   if (theme.celestial === 'sun') {
-    const sunX = Math.round(viewW * 0.76 - camX * 0.02);
-    const sunY = Math.round(92 + skyTopOffset * 0.5);
+    const sunX = Math.round(viewW * (0.62 + ((seedHash % 24) / 100)) - camX * 0.02);
+    const sunY = Math.round(74 + (seedHash % 38) + skyTopOffset * 0.5);
     ctx.fillStyle = 'rgba(255, 224, 142, 0.22)';
     ctx.fillRect(sunX - 44, sunY - 44, 88, 88);
     ctx.fillStyle = '#ffc766';
@@ -793,8 +796,8 @@ export function drawSkyAndParallax(
     ctx.fillStyle = '#fff3b8';
     ctx.fillRect(sunX - 22, sunY - 22, 44, 44);
   } else if (theme.celestial === 'moon') {
-    const moonX = Math.round(viewW * 0.78 - camX * 0.02);
-    const moonY = Math.round(86 + skyTopOffset * 0.5);
+    const moonX = Math.round(viewW * (0.64 + ((seedHash % 22) / 100)) - camX * 0.02);
+    const moonY = Math.round(72 + (seedHash % 34) + skyTopOffset * 0.5);
     ctx.fillStyle = 'rgba(181, 214, 255, 0.2)';
     ctx.fillRect(moonX - 32, moonY - 32, 64, 64);
     ctx.fillStyle = '#eaf2ff';
@@ -808,17 +811,18 @@ export function drawSkyAndParallax(
     ctx.fillRect(-320, Math.round(viewH * 0.36), viewW + 640, 120);
   }
 
-  // 2. Distant clouds (parallax 0.08)
+  // 2. Distant clouds (parallax 0.08, seed-shifted per level)
   const cloudPeriod = 1500;
+  const cloudShift = (seedHash * 137) % cloudPeriod;
   const cloudPositions = [
-    { x: 90, y: 36, idx: 2 },
-    { x: 460, y: 24, idx: 0 },
-    { x: 830, y: 58, idx: 1 },
-    { x: 1120, y: 32, idx: 2 },
+    { x: 90, y: 24 + (seedHash % 28), idx: (2 + seedHash) % 3 },
+    { x: 460, y: 20 + ((seedHash * 3) % 32), idx: (0 + seedHash) % 3 },
+    { x: 830, y: 42 + ((seedHash * 5) % 28), idx: (1 + seedHash) % 3 },
+    { x: 1120, y: 28 + ((seedHash * 7) % 30), idx: (2 + seedHash) % 3 },
   ];
   for (const cp of cloudPositions) {
     const drift = (time * 8) % cloudPeriod;
-    const rawX = cp.x - camX * 0.08 + drift;
+    const rawX = cp.x + cloudShift - camX * 0.08 + drift;
     const wrappedX = ((rawX % cloudPeriod) + cloudPeriod) % cloudPeriod - 420;
     for (let k = -1; k <= 1; k++) {
       const drawX = Math.round(wrappedX + k * cloudPeriod);
@@ -828,12 +832,12 @@ export function drawSkyAndParallax(
     }
   }
 
-  // 3. Distant floating islands (parallax 0.18)
+  // 3. Distant floating islands (parallax 0.18, seed-shifted per level)
   const islandPositions = [
-    { x: 150, y: 28, idx: 0 },
-    { x: 760, y: 52, idx: 1 },
-    { x: 1320, y: 30, idx: 0 },
-    { x: 1920, y: 48, idx: 1 },
+    { x: 130 + (seedHash % 140), y: 24 + (seedHash % 30), idx: seedHash % 2 },
+    { x: 720 + ((seedHash * 3) % 160), y: 42 + ((seedHash * 2) % 28), idx: (seedHash + 1) % 2 },
+    { x: 1310 + ((seedHash * 5) % 140), y: 26 + ((seedHash * 3) % 30), idx: seedHash % 2 },
+    { x: 1900 + ((seedHash * 7) % 150), y: 44 + ((seedHash * 5) % 28), idx: (seedHash + 1) % 2 },
   ];
   for (const isl of islandPositions) {
     const bob = Math.round(Math.sin(time * 1.2 + isl.x * 0.01) * 4);
@@ -844,9 +848,9 @@ export function drawSkyAndParallax(
     }
   }
 
-  // 4. Far rolling hills / biome silhouettes (parallax 0.32)
+  // 4. Far rolling hills / biome silhouettes (parallax 0.32, seed phase offset)
   const farW = art.hillsFar.width;
-  const farOffset = -(((camX * 0.32) % farW) + farW) % farW;
+  const farOffset = -(((camX * 0.32 + seedHash * 53) % farW) + farW) % farW;
   const farY = worldOffsetY + 540 - 360;
   for (let x = farOffset - farW; x < viewW + farW; x += farW) {
     ctx.drawImage(art.hillsFar, Math.round(x), farY);
@@ -861,9 +865,9 @@ export function drawSkyAndParallax(
     );
   }
 
-  // 5. Mid rolling hills (parallax 0.52)
+  // 5. Mid rolling hills (parallax 0.52, seed phase offset)
   const midW = art.hillsMid.width;
-  const midOffset = -(((camX * 0.52) % midW) + midW) % midW;
+  const midOffset = -(((camX * 0.52 + seedHash * 97) % midW) + midW) % midW;
   const midY = worldOffsetY + 540 - 295;
   for (let x = midOffset - midW; x < viewW + midW; x += midW) {
     ctx.drawImage(art.hillsMid, Math.round(x), midY);
@@ -1095,28 +1099,216 @@ export function drawHazard(
   time: number,
 ) {
   const sx = Math.round(h.x - camX);
-  const hover = Math.round(Math.sin(time * 4 + h.phase) * 4);
+  const hoverSpeed = h.kind === 'ember_imp' ? 6.5 : h.kind === 'iron_guardian' || h.kind === 'frost_knight' ? 2.6 : 4;
+  const hoverAmp = h.kind === 'ember_imp' ? 5 : h.kind === 'iron_guardian' ? 2 : 4;
+  const hover = Math.round(Math.sin(time * hoverSpeed + h.phase) * hoverAmp);
   const sy = Math.round(h.y + hover);
+  const flashing = (h.hurtFlashTimer ?? 0) > 0 && Math.floor(time * 32) % 2 === 0;
 
-  ctx.fillStyle = h.kind === 'sentinel' ? 'rgba(235, 92, 72, 0.28)' : 'rgba(92, 200, 255, 0.26)';
-  ctx.fillRect(sx - 22, sy - 22, 44, 44);
+  if (h.kind === 'ember_imp') {
+    // Nimble fiery horned spirit with flickering wings
+    const wingY = Math.round(Math.sin(time * 14 + h.phase) * 3);
+    ctx.fillStyle = 'rgba(255, 132, 46, 0.28)';
+    ctx.fillRect(sx - 21, sy - 20, 42, 40);
 
-  ctx.fillStyle = '#232635';
-  ctx.fillRect(sx - 18, sy - 18, 36, 36);
-  ctx.fillStyle = '#4a4e63';
-  ctx.fillRect(sx - 16, sy - 16, 32, 32);
-  ctx.fillStyle = '#757a94';
-  ctx.fillRect(sx - 14, sy - 14, 28, 8);
-  ctx.fillStyle = '#8d92ad';
-  ctx.fillRect(sx - 16, sy - 22, 6, 6);
-  ctx.fillRect(sx + 10, sy - 22, 6, 6);
+    // Flickering ember wings
+    ctx.fillStyle = flashing ? '#fff7ed' : '#ff7b29';
+    ctx.fillRect(sx - 23, sy - 8 + wingY, 7, 12);
+    ctx.fillRect(sx + 16, sy - 8 - wingY, 7, 12);
+    ctx.fillStyle = '#ffd15c';
+    ctx.fillRect(sx - 21, sy - 5 + wingY, 4, 6);
+    ctx.fillRect(sx + 17, sy - 5 - wingY, 4, 6);
 
-  ctx.fillStyle = h.kind === 'sentinel' ? '#ff694a' : '#7ae0ff';
-  ctx.fillRect(sx - 10, sy - 3, 7, 7);
-  ctx.fillRect(sx + 3, sy - 3, 7, 7);
-  ctx.fillStyle = '#fff5d6';
-  ctx.fillRect(sx - 7, sy - 1, 3, 3);
-  ctx.fillRect(sx + 6, sy - 1, 3, 3);
+    // Core body & horns
+    ctx.fillStyle = flashing ? '#ffffff' : '#3a1816';
+    ctx.fillRect(sx - 15, sy - 15, 30, 30);
+    ctx.fillStyle = flashing ? '#ffe7c2' : '#8c2d19';
+    ctx.fillRect(sx - 13, sy - 13, 26, 26);
+    ctx.fillStyle = flashing ? '#ffffff' : '#d94e1f';
+    ctx.fillRect(sx - 11, sy - 11, 22, 10);
+    // Curved horns
+    ctx.fillStyle = '#ffb347';
+    ctx.fillRect(sx - 14, sy - 21, 5, 6);
+    ctx.fillRect(sx + 9, sy - 21, 5, 6);
+    ctx.fillRect(sx - 16, sy - 23, 3, 4);
+    ctx.fillRect(sx + 13, sy - 23, 3, 4);
+
+    // Glowing yellow-white eyes
+    ctx.fillStyle = '#fff066';
+    ctx.fillRect(sx - 9, sy - 3, 6, 6);
+    ctx.fillRect(sx + 3, sy - 3, 6, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 7, sy - 1, 2, 2);
+    ctx.fillRect(sx + 5, sy - 1, 2, 2);
+  } else if (h.kind === 'iron_guardian') {
+    // Heavy Armored Ruin Guardian (Thick HP #1: 30 HP / 2 fireballs)
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+    ctx.fillRect(sx - 28, sy - 26, 56, 52);
+
+    // Heavy iron shoulder pauldrons
+    ctx.fillStyle = flashing ? '#ffffff' : '#1e222d';
+    ctx.fillRect(sx - 26, sy - 14, 52, 34);
+    ctx.fillStyle = flashing ? '#fef3c7' : '#4b5563';
+    ctx.fillRect(sx - 24, sy - 12, 48, 28);
+    ctx.fillStyle = flashing ? '#ffffff' : '#9ca3af';
+    ctx.fillRect(sx - 24, sy - 12, 10, 12);
+    ctx.fillRect(sx + 14, sy - 12, 10, 12);
+
+    // Armored helm & crest
+    ctx.fillStyle = flashing ? '#ffffff' : '#334155';
+    ctx.fillRect(sx - 17, sy - 23, 34, 38);
+    ctx.fillStyle = flashing ? '#fde68a' : '#64748b';
+    ctx.fillRect(sx - 15, sy - 21, 30, 12);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(sx - 5, sy - 27, 10, 6);
+    ctx.fillRect(sx - 18, sy - 24, 4, 7);
+    ctx.fillRect(sx + 14, sy - 24, 4, 7);
+
+    // Glowing amber visor slit
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(sx - 13, sy - 5, 26, 9);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(sx - 10, sy - 3, 8, 5);
+    ctx.fillRect(sx + 2, sy - 3, 8, 5);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fillRect(sx - 8, sy - 2, 3, 3);
+    ctx.fillRect(sx + 4, sy - 2, 3, 3);
+  } else if (h.kind === 'frost_knight') {
+    // Crystal Obsidian Warden (Thick HP #2: 45 HP / 3 fireballs)
+    const orbit = Math.round(Math.sin(time * 5 + h.phase) * 4);
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.26)';
+    ctx.fillRect(sx - 28, sy - 28, 56, 56);
+
+    // Orbiting crystal shield plates
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(sx - 27, sy - 8 + orbit, 6, 18);
+    ctx.fillRect(sx + 21, sy - 8 - orbit, 6, 18);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(sx - 26, sy - 4 + orbit, 3, 10);
+    ctx.fillRect(sx + 23, sy - 4 - orbit, 3, 10);
+
+    // Tall obsidian-crystal chassis
+    ctx.fillStyle = flashing ? '#ffffff' : '#1e1b4b';
+    ctx.fillRect(sx - 19, sy - 21, 38, 42);
+    ctx.fillStyle = flashing ? '#e0e7ff' : '#312e81';
+    ctx.fillRect(sx - 17, sy - 19, 34, 38);
+    ctx.fillStyle = flashing ? '#ffffff' : '#6366f1';
+    ctx.fillRect(sx - 14, sy - 16, 28, 10);
+
+    // Jagged crystal crown spikes
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(sx - 15, sy - 27, 5, 7);
+    ctx.fillRect(sx - 3, sy - 30, 6, 10);
+    ctx.fillRect(sx + 10, sy - 27, 5, 7);
+
+    // Glowing cyan-violet core & eyes
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillRect(sx - 11, sy - 3, 8, 6);
+    ctx.fillRect(sx + 3, sy - 3, 8, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 8, sy - 2, 3, 3);
+    ctx.fillRect(sx + 6, sy - 2, 3, 3);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(sx - 4, sy + 8, 8, 7);
+  } else {
+    // Classic 'wisp' & 'sentinel'
+    ctx.fillStyle = h.kind === 'sentinel' ? 'rgba(235, 92, 72, 0.28)' : 'rgba(92, 200, 255, 0.26)';
+    ctx.fillRect(sx - 22, sy - 22, 44, 44);
+
+    ctx.fillStyle = flashing ? '#ffffff' : '#232635';
+    ctx.fillRect(sx - 18, sy - 18, 36, 36);
+    ctx.fillStyle = flashing ? '#e2e8f0' : '#4a4e63';
+    ctx.fillRect(sx - 16, sy - 16, 32, 32);
+    ctx.fillStyle = flashing ? '#ffffff' : '#757a94';
+    ctx.fillRect(sx - 14, sy - 14, 28, 8);
+    ctx.fillStyle = '#8d92ad';
+    ctx.fillRect(sx - 16, sy - 22, 6, 6);
+    ctx.fillRect(sx + 10, sy - 22, 6, 6);
+
+    ctx.fillStyle = h.kind === 'sentinel' ? '#ff694a' : '#7ae0ff';
+    ctx.fillRect(sx - 10, sy - 3, 7, 7);
+    ctx.fillRect(sx + 3, sy - 3, 7, 7);
+    ctx.fillStyle = '#fff5d6';
+    ctx.fillRect(sx - 7, sy - 1, 3, 3);
+    ctx.fillRect(sx + 6, sy - 1, 3, 3);
+  }
+
+  // Attack telegraph indicator when enemy is charging an attack
+  if ((h.attackWindup ?? 0) > 0) {
+    const pulse = Math.floor(time * 24) % 2 === 0;
+    const aimX = sx + (h.attackAimDir ?? 1) * 18;
+    const telegraphColor =
+      h.kind === 'frost_knight'
+        ? '#67e8f9'
+        : h.kind === 'iron_guardian'
+          ? '#fbbf24'
+          : '#ff8a3d';
+    ctx.fillStyle = pulse ? '#ffffff' : telegraphColor;
+    ctx.fillRect(aimX - 4, sy - 4, 8, 8);
+    ctx.fillStyle = telegraphColor;
+    ctx.fillRect(aimX - 7, sy - 1, 14, 2);
+    ctx.fillRect(aimX - 1, sy - 7, 2, 14);
+  }
+
+  // Pixel HP bar above multi-HP enemies (iron_guardian & frost_knight)
+  if (h.maxHp > 15) {
+    const barW = h.maxHp >= 45 ? 38 : 30;
+    const barH = 6;
+    const barX = sx - Math.round(barW / 2);
+    const barY = sy - (h.kind === 'frost_knight' ? 38 : 35);
+    const ratio = Math.max(0, Math.min(1, h.hp / h.maxHp));
+    const fillW = Math.max(0, Math.round((barW - 4) * ratio));
+
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = '#374151';
+    ctx.fillRect(barX + 1, barY + 1, barW - 2, barH - 2);
+    ctx.fillStyle = h.kind === 'frost_knight' ? '#38bdf8' : '#fbbf24';
+    ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+  }
+}
+
+export function drawEnemyProjectile(
+  ctx: CanvasRenderingContext2D,
+  proj: EnemyProjectileEntity,
+  camX: number,
+  time: number,
+) {
+  const sx = Math.round(proj.x - camX);
+  const sy = Math.round(proj.y);
+  const spin = Math.floor(time * 18) % 2 === 0;
+
+  if (proj.kind === 'ember_bolt') {
+    ctx.fillStyle = 'rgba(255, 120, 40, 0.35)';
+    ctx.fillRect(sx - 9, sy - 9, 18, 18);
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(sx - 6 - proj.dir * 3, sy - 4, 12, 8);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(sx - 5, sy - 5, 10, 10);
+    ctx.fillStyle = spin ? '#fef08a' : '#ffffff';
+    ctx.fillRect(sx - 2, sy - 2, 4, 4);
+  } else if (proj.kind === 'iron_orb') {
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.3)';
+    ctx.fillRect(sx - 11, sy - 11, 22, 22);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(sx - 8, sy - 8, 16, 16);
+    ctx.fillStyle = '#4b5563';
+    ctx.fillRect(sx - 6, sy - 6, 12, 12);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(sx - 4, sy - 4, 8, 8);
+    ctx.fillStyle = spin ? '#fde68a' : '#fffbeb';
+    ctx.fillRect(sx - 2, sy - 2, 4, 4);
+  } else {
+    // 'frost_shard'
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.fillRect(sx - 10, sy - 7, 20, 14);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(sx - 8, sy - 4, 16, 8);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(sx - 6, sy - 5, 12, 10);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(sx - 3 + proj.dir * 2, sy - 2, 6, 4);
+  }
 }
 
 export function drawForegroundFraming(

@@ -3,6 +3,7 @@ import { generateLevel, GROUND_Y, type LevelBlueprint } from './levelData';
 import {
   createWorldArtBank,
   drawCollectible,
+  drawEnemyProjectile,
   drawFlowers,
   drawForegroundFraming,
   drawHazard,
@@ -19,10 +20,12 @@ import type {
   ClearedLevelRecord,
   DebugOptions,
   DebugSnapshot,
+  EnemyProjectileEntity,
   ExplosionEntity,
   FireballEntity,
   GameState,
   GolemBox,
+  Hazard,
   HudSnapshot,
   IceEffectEntity,
   InputState,
@@ -105,6 +108,8 @@ export class GameEngine {
   private score = 0;
   private levelStartScore = 0;
   private levelSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+  private seedNonce = 1;
+  private recentLevelSignatures: string[] = [];
   private rafId: number | null = null;
   private lastTimestamp = 0;
   private simTime = 0;
@@ -169,6 +174,7 @@ export class GameEngine {
   // Stone Golem Boss (every 5th level)
   private boss: BossState | null = null;
   private bossProjectiles: BossProjectileEntity[] = [];
+  private enemyProjectiles: EnemyProjectileEntity[] = [];
 
   // Camera & Cinematic Zoom
   private camX = 0;
@@ -226,8 +232,8 @@ export class GameEngine {
     this.highestLevel = startHighest;
     this.score = startScore;
     this.levelStartScore = startScore;
-    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-    this.level = generateLevel(this.loopCount, this.levelSeed);
+    this.levelSeed = this.nextRandomLevelSeed();
+    this.level = generateLevel(this.loopCount, this.levelSeed, this.recentLevelSignatures);
     this.art = this.getArtBank(this.level.biome);
     this.callbacks = callbacks;
     this.finalAttackDurationsMs = this.buildFinalAttackDurations();
@@ -235,6 +241,35 @@ export class GameEngine {
 
     this.resizeToContainer();
     this.resetWorldState(startState);
+  }
+
+  private nextRandomLevelSeed(): number {
+    this.seedNonce = (this.seedNonce + 1) >>> 0;
+    let cryptoRand = 0;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      cryptoRand = arr[0] ?? 0;
+    } else {
+      cryptoRand = Math.floor(Math.random() * 0xffffffff);
+    }
+    const perfPart = typeof performance !== 'undefined' ? Math.floor(performance.now() * 1000) : 0;
+    return (
+      (Date.now() ^
+        perfPart ^
+        cryptoRand ^
+        Math.imul(this.loopCount, 2654435761) ^
+        Math.imul(this.seedNonce, 0x9e3779b9)) >>>
+      0
+    );
+  }
+
+  private recordLevelSignature(sig?: string) {
+    if (!sig) return;
+    this.recentLevelSignatures.push(sig);
+    if (this.recentLevelSignatures.length > 8) {
+      this.recentLevelSignatures.shift();
+    }
   }
 
   private getArtBank(biome: BiomeId): WorldArtBank {
@@ -315,7 +350,7 @@ export class GameEngine {
 
   public restartCurrentLevel() {
     this.score = this.levelStartScore;
-    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState('PLAYING');
   }
 
@@ -328,7 +363,7 @@ export class GameEngine {
     this.highestLevel = 1;
     this.score = 0;
     this.levelStartScore = 0;
-    this.levelSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState(targetState);
   }
 
@@ -336,7 +371,7 @@ export class GameEngine {
     this.loopCount += 1;
     this.highestLevel = Math.max(this.highestLevel, this.loopCount);
     this.levelStartScore = this.score;
-    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState('PLAYING');
   }
 
@@ -344,7 +379,7 @@ export class GameEngine {
     this.loopCount = Math.max(1, Math.floor(targetLevel));
     this.highestLevel = Math.max(this.highestLevel, this.loopCount);
     this.levelStartScore = this.score;
-    this.levelSeed = (Date.now() ^ (this.loopCount * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState('PLAYING');
   }
 
@@ -464,7 +499,7 @@ export class GameEngine {
     this.iceAttackCooldown = ICE_ATTACK_COOLDOWN_SEC;
     this.iceBossHitCooldown = 0;
 
-    this.invulnTimer = Math.max(this.invulnTimer, 2.2);
+    this.invulnTimer = Math.max(this.invulnTimer, 2.05);
     this.currentAnim = 'seranganEs';
     this.frameIndex = 0;
     this.animTimer = 0;
@@ -480,7 +515,9 @@ export class GameEngine {
 
   private buildIceAttackDurations(): number[] {
     const seq = this.sprites.iceAttack.config.character.sequence;
-    return seq.map((s) => s.durationMs || 180);
+    // Exact 2.00s (2000ms) total Ice Attack sequence across all 10 frames
+    const target2000Ms = [240, 210, 110, 180, 135, 145, 380, 200, 190, 210];
+    return seq.map((s, idx) => target2000Ms[s.frame] ?? target2000Ms[idx] ?? 200);
   }
 
   private applyIceAttackFrameEvents(frameIdx: number) {
@@ -514,7 +551,7 @@ export class GameEngine {
           anchorY: this.py,
           dir,
           elapsedMs: 0,
-          durationMs: ev.durationMs ?? 180,
+          durationMs: Math.max(110, Math.round((ev.durationMs ?? 180) * 0.85)),
           hitbox: ev.hitbox ?? null,
           hitHazardIds: [],
           bossHitApplied: false,
@@ -670,7 +707,8 @@ export class GameEngine {
   }
 
   private resetWorldState(targetState: GameState) {
-    this.level = generateLevel(this.loopCount, this.levelSeed);
+    this.level = generateLevel(this.loopCount, this.levelSeed, this.recentLevelSignatures);
+    this.recordLevelSignature(this.level.signature);
     this.art = this.getArtBank(this.level.biome);
     this.px = this.level.spawnX;
     this.py = this.level.spawnY;
@@ -695,6 +733,7 @@ export class GameEngine {
     this.fireballs = [];
     this.explosions = [];
     this.bossProjectiles = [];
+    this.enemyProjectiles = [];
     this.defeatedHazards = 0;
     this.attacking = false;
     this.attackShotFired = false;
@@ -815,6 +854,7 @@ export class GameEngine {
       this.updateFinalAttackCombat(dt);
       this.updateBoss(dt);
       this.updateBossProjectiles(dt);
+      this.updateEnemyProjectiles(dt);
     } else {
       // Still allow camera and world animations while testing sprite frames
       this.updateHazards(dt);
@@ -1097,15 +1137,28 @@ export class GameEngine {
         const dy = fb.y - hoverY;
         const hitR = h.radius + 34;
         if (dx * dx + dy * dy <= hitR * hitR) {
-          this.level.hazards.splice(hIdx, 1);
-          this.defeatedHazards++;
-          this.score += 100;
-          this.energy = Math.min(this.maxEnergy, this.energy + 10);
-          this.hitstopTimer = 0.035;
-          this.shakeTimer = 0.14;
-          this.shakeMagnitude = 4;
+          h.hp = Math.max(0, h.hp - 15);
           this.spawnExplosion(fb.x, fb.y, fb.dir);
           this.fireballs.splice(i, 1);
+
+          if (h.hp <= 0) {
+            const rewardScore = h.maxHp >= 45 ? 260 : h.maxHp >= 30 ? 200 : 100;
+            const rewardEnergy = h.maxHp >= 45 ? 18 : h.maxHp >= 30 ? 14 : 10;
+            this.level.hazards.splice(hIdx, 1);
+            this.defeatedHazards++;
+            this.score += rewardScore;
+            this.energy = Math.min(this.maxEnergy, this.energy + rewardEnergy);
+            this.hitstopTimer = 0.035;
+            this.triggerShake(0.14, 4);
+          } else {
+            h.hurtFlashTimer = 0.22;
+            h.x = Math.max(h.minX, Math.min(h.maxX, h.x + fb.dir * 10));
+            this.score += 25;
+            this.hitstopTimer = 0.025;
+            this.triggerShake(0.1, 3);
+            gameAudio.playArmorHit();
+            this.spawnDustBurst(h.x, hoverY, 10, h.kind === 'frost_knight' ? '#7dd3fc' : '#fbbf24');
+          }
           this.emitHudSnapshot();
           exploded = true;
           break;
@@ -1267,7 +1320,21 @@ export class GameEngine {
           }
         }
 
-        // Defeat regular enemies overlapping ice spikes (one hit per enemy per spike entity)
+        // Shatter incoming new-enemy projectiles inside active ice spikes
+        for (let eIdx = this.enemyProjectiles.length - 1; eIdx >= 0; eIdx--) {
+          const proj = this.enemyProjectiles[eIdx];
+          if (
+            proj.x >= hitRect.left - proj.radius &&
+            proj.x <= hitRect.right + proj.radius &&
+            proj.y >= hitRect.top - proj.radius &&
+            proj.y <= hitRect.bottom + proj.radius
+          ) {
+            this.spawnDustBurst(proj.x, proj.y, 8, '#bae6fd');
+            this.enemyProjectiles.splice(eIdx, 1);
+          }
+        }
+
+        // Damage or defeat enemies overlapping ice spikes (one hit per enemy per spike entity)
         for (let hIdx = this.level.hazards.length - 1; hIdx >= 0; hIdx--) {
           const h = this.level.hazards[hIdx];
           if (ef.hitHazardIds.includes(h.id)) continue;
@@ -1278,14 +1345,28 @@ export class GameEngine {
           const dy = hoverY - closestY;
           if (dx * dx + dy * dy <= (h.radius + 8) * (h.radius + 8)) {
             ef.hitHazardIds.push(h.id);
-            this.level.hazards.splice(hIdx, 1);
-            this.defeatedHazards++;
-            this.score += 120;
-            this.energy = Math.min(this.maxEnergy, this.energy + 8);
-            this.hitstopTimer = 0.03;
-            this.triggerShake(0.14, 4);
-            gameAudio.playIceShatter();
-            this.spawnDustBurst(h.x, hoverY, 16, '#7dd3fc');
+            const iceDmg = ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16;
+            h.hp = Math.max(0, h.hp - iceDmg);
+
+            if (h.hp <= 0) {
+              const rewardScore = h.maxHp >= 45 ? 280 : h.maxHp >= 30 ? 220 : 120;
+              const rewardEnergy = h.maxHp >= 45 ? 16 : h.maxHp >= 30 ? 12 : 8;
+              this.level.hazards.splice(hIdx, 1);
+              this.defeatedHazards++;
+              this.score += rewardScore;
+              this.energy = Math.min(this.maxEnergy, this.energy + rewardEnergy);
+              this.hitstopTimer = 0.03;
+              this.triggerShake(0.14, 4);
+              gameAudio.playIceShatter();
+              this.spawnDustBurst(h.x, hoverY, 16, '#7dd3fc');
+            } else {
+              h.hurtFlashTimer = 0.22;
+              this.score += 35;
+              this.hitstopTimer = 0.025;
+              this.triggerShake(0.11, 3);
+              gameAudio.playArmorHit();
+              this.spawnDustBurst(h.x, hoverY, 10, '#bae6fd');
+            }
             this.emitHudSnapshot();
           }
         }
@@ -1311,7 +1392,7 @@ export class GameEngine {
             hitRect.top < hurtRect.bottom
           ) {
             ef.bossHitApplied = true;
-            this.iceBossHitCooldown = 0.22;
+            this.iceBossHitCooldown = 0.2;
             const iceDmg = ef.effect === 'duri_besar' ? 28 : ef.effect === 'duri_sedang' ? 22 : 16;
             this.boss.hp = Math.max(0, this.boss.hp - iceDmg);
             this.boss.hurtFlashTimer = 0.24;
@@ -1586,7 +1667,53 @@ export class GameEngine {
   }
 
   private updateHazards(dt: number) {
+    const canAttack = this.gameState === 'PLAYING' && !this.debugOpts.manualMode;
+
     for (const h of this.level.hazards) {
+      if ((h.hurtFlashTimer ?? 0) > 0) {
+        h.hurtFlashTimer = Math.max(0, (h.hurtFlashTimer ?? 0) - dt);
+      }
+
+      const isAttacker =
+        h.kind === 'ember_imp' || h.kind === 'iron_guardian' || h.kind === 'frost_knight';
+      let isWindingUp = false;
+
+      if (canAttack && isAttacker) {
+        if (h.attackCooldown === undefined) {
+          h.attackCooldown = 1.1 + Math.random() * 1.4;
+        }
+        if ((h.attackWindup ?? 0) > 0) {
+          isWindingUp = true;
+          h.attackWindup = Math.max(0, (h.attackWindup ?? 0) - dt);
+          if (h.attackWindup <= 0) {
+            this.fireEnemyAttack(h);
+            h.attackCooldown =
+              h.kind === 'ember_imp'
+                ? 2.3 + Math.random() * 0.9
+                : h.kind === 'iron_guardian'
+                  ? 2.7 + Math.random() * 0.9
+                  : 2.9 + Math.random() * 0.9;
+          }
+        } else {
+          h.attackCooldown = Math.max(0, (h.attackCooldown ?? 0) - dt);
+          if (h.attackCooldown <= 0) {
+            const dx = this.px - h.x;
+            const dy = this.py - 54 - h.y;
+            const maxRangeX = h.kind === 'frost_knight' ? 460 : h.kind === 'iron_guardian' ? 430 : 410;
+            const maxRangeY = h.kind === 'iron_guardian' ? 190 : 165;
+            const onScreen = h.x >= this.camX - 40 && h.x <= this.camX + this.viewW + 40;
+            if (onScreen && Math.abs(dx) >= 48 && Math.abs(dx) <= maxRangeX && Math.abs(dy) <= maxRangeY) {
+              h.attackAimDir = dx >= 0 ? 1 : -1;
+              h.attackWindup =
+                h.kind === 'ember_imp' ? 0.36 : h.kind === 'iron_guardian' ? 0.5 : 0.56;
+              isWindingUp = true;
+            }
+          }
+        }
+      }
+
+      if (isWindingUp) continue;
+
       const prevX = h.x;
       h.x += h.vx * dt;
 
@@ -1679,7 +1806,8 @@ export class GameEngine {
         const dx = h.x - closestX;
         const dy = hoverY - closestY;
         if (dx * dx + dy * dy <= h.radius * h.radius) {
-          this.applyDamage(25, false, Math.sign(this.px - h.x) || -1);
+          const contactDmg = h.maxHp >= 30 ? 30 : 25;
+          this.applyDamage(contactDmg, false, Math.sign(this.px - h.x) || -1);
           break;
         }
       }
@@ -1745,7 +1873,7 @@ export class GameEngine {
     if (boss.hurtFlashTimer > 0) {
       boss.hurtFlashTimer = Math.max(0, boss.hurtFlashTimer - dt);
     }
-    if (boss.attackCooldown > 0) {
+    if ((boss.anim === 'idle' || boss.anim === 'walk') && boss.attackCooldown > 0) {
       boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
     }
     if (boss.staggerCooldown > 0) {
@@ -1823,14 +1951,29 @@ export class GameEngine {
           const pCfg = cfg.projectiles[ev.projectile];
           const spawnX = boss.x + dir * ev.offset.x * GOLEM_SCALE;
           const spawnY = boss.y + ev.offset.y * GOLEM_SCALE;
+          let vx = dir * pCfg.speed * GOLEM_SCALE;
+          let vy = (pCfg.launchVelocityY ?? 0) * GOLEM_SCALE;
+          const gravity = pCfg.gravity * GOLEM_SCALE;
+
+          if (ev.projectile === 'boulder' && gravity > 0) {
+            const targetHigher = boss.y - this.py > 60;
+            vy = targetHigher ? -345 : -295;
+            const targetY = this.py - (this.crouching ? CROUCH_H * 0.5 : STAND_H * 0.5);
+            const dy = Math.max(-90, targetY - spawnY);
+            const disc = Math.max(0, vy * vy + 2 * gravity * dy);
+            const tFlight = Math.max(0.5, Math.min(1.35, (-vy + Math.sqrt(disc)) / gravity));
+            const targetDist = Math.max(110, Math.abs(this.px - spawnX));
+            vx = dir * Math.max(210, Math.min(520, targetDist / tFlight));
+          }
+
           this.bossProjectiles.push({
             id: this.nextProjectileId++,
             kind: ev.projectile,
             x: spawnX,
             y: spawnY,
-            vx: dir * pCfg.speed * GOLEM_SCALE,
-            vy: (pCfg.launchVelocityY ?? 0) * GOLEM_SCALE,
-            gravity: pCfg.gravity * GOLEM_SCALE,
+            vx,
+            vy,
+            gravity,
             dir,
           });
           if (ev.projectile === 'laser') {
@@ -1875,24 +2018,19 @@ export class GameEngine {
       const arenaMin = Math.min(85, this.level.arenaMinX ?? 85);
       const arenaMax = Math.max(this.level.worldWidth - 85, this.level.arenaMaxX ?? this.level.worldWidth - 85);
 
+      const playerElevated = this.py < boss.y - 75;
+
       if (boss.anim === 'idle') {
         boss.vx = 0;
         if (boss.stateTimer >= boss.idleDuration) {
-          if (distToPlayer <= 165 && boss.attackCooldown <= 0) {
+          if (distToPlayer <= 155 && !playerElevated && boss.attackCooldown <= 0) {
             const chosenAttack: BossAnimName = Math.random() < 0.78 ? 'ground_slam' : 'laser_beam';
             this.setBossAnim(boss, chosenAttack);
-            boss.attackCooldown = Math.max(0.8, 1.45 - (bossTier - 1) * 0.12);
+            boss.attackCooldown = Math.max(1.0, 1.65 - (bossTier - 1) * 0.12);
             return;
           }
 
-          if (boss.attackCooldown <= 0 && distToPlayer > 260 && Math.random() < 0.38) {
-            const rangedAttack: BossAnimName = Math.random() < 0.55 ? 'boulder_toss' : 'laser_beam';
-            this.setBossAnim(boss, rangedAttack);
-            boss.attackCooldown = Math.max(0.85, 1.5 - (bossTier - 1) * 0.12);
-            return;
-          }
-
-          // Actively pursue player
+          // Always walk & chase the player across the arena instead of standing still
           this.setBossAnim(boss, 'walk');
         }
       } else {
@@ -1909,25 +2047,29 @@ export class GameEngine {
 
         boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + boss.vx * dt));
 
-        // Immediately unleash Ground Slam once within reach and ready
-        if (distToPlayer <= 150 && boss.attackCooldown <= 0) {
-          this.setBossAnim(boss, Math.random() < 0.8 ? 'ground_slam' : 'laser_beam');
-          boss.attackCooldown = Math.max(0.8, 1.45 - (bossTier - 1) * 0.12);
+        // Unleash Ground Slam when close on the floor
+        if (distToPlayer <= 145 && !playerElevated && boss.attackCooldown <= 0) {
+          this.setBossAnim(boss, Math.random() < 0.78 ? 'ground_slam' : 'laser_beam');
+          boss.attackCooldown = Math.max(1.0, 1.65 - (bossTier - 1) * 0.12);
           return;
         }
 
-        // Occasionally stop to fire ranged attack if player keeps running away far across arena
+        // After walking and chasing for at least 1.0s, throw Boulder or fire Laser if at range or player is elevated
+        if (
+          boss.attackCooldown <= 0 &&
+          (distToPlayer >= 195 || playerElevated) &&
+          boss.stateTimer >= 1.0
+        ) {
+          const rangedAttack: BossAnimName = Math.random() < 0.6 ? 'boulder_toss' : 'laser_beam';
+          this.setBossAnim(boss, rangedAttack);
+          boss.attackCooldown = Math.max(1.15, 1.85 - (bossTier - 1) * 0.14);
+          return;
+        }
+
         if (boss.stateTimer >= boss.walkDuration) {
-          if (boss.attackCooldown <= 0 && distToPlayer > 180) {
-            const rangedAttack: BossAnimName = Math.random() < 0.52 ? 'laser_beam' : 'boulder_toss';
-            this.setBossAnim(boss, rangedAttack);
-            boss.attackCooldown = Math.max(0.85, 1.5 - (bossTier - 1) * 0.12);
-            return;
-          }
-          // Keep chasing without unnecessary idle pauses when player is still far
           if (distToPlayer > 165) {
             boss.stateTimer = 0;
-            boss.walkDuration = 1.0 + Math.random() * 0.6;
+            boss.walkDuration = 0.9 + Math.random() * 0.5;
           } else {
             this.setBossAnim(boss, 'idle');
           }
@@ -1991,10 +2133,11 @@ export class GameEngine {
         continue;
       }
 
-      // Boulder impacts ground / solid surfaces
-      if (proj.kind === 'boulder' && hitRect.bottom >= GROUND_Y) {
+      // Boulder impacts actual arena ground / solid surfaces
+      const arenaGroundY = this.boss?.y ?? this.level.platforms[0]?.y ?? GROUND_Y;
+      if (proj.kind === 'boulder' && hitRect.bottom >= arenaGroundY) {
         gameAudio.playLand();
-        this.spawnDustBurst(proj.x, GROUND_Y - 4, 12, '#a8a29e');
+        this.spawnDustBurst(proj.x, arenaGroundY - 4, 12, '#a8a29e');
         this.bossProjectiles.splice(i, 1);
         continue;
       }
@@ -2006,6 +2149,144 @@ export class GameEngine {
         proj.y > LOGICAL_HEIGHT + 120
       ) {
         this.bossProjectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private fireEnemyAttack(h: Hazard) {
+    const dir: 1 | -1 = this.px >= h.x ? 1 : -1;
+    const spawnX = h.x + dir * (h.radius + 4);
+    const spawnY = h.y - 2;
+
+    if (h.kind === 'ember_imp') {
+      const targetY = this.py - (this.crouching ? CROUCH_H * 0.5 : STAND_H * 0.48);
+      const dx = Math.max(60, Math.abs(this.px - spawnX));
+      const speed = 245;
+      const travelTime = dx / speed;
+      const vy = Math.max(-110, Math.min(110, (targetY - spawnY) / Math.max(0.25, travelTime)));
+      this.enemyProjectiles.push({
+        id: this.nextProjectileId++,
+        kind: 'ember_bolt',
+        x: spawnX,
+        y: spawnY,
+        vx: dir * speed,
+        vy,
+        gravity: 0,
+        radius: 7,
+        damage: 15,
+        dir,
+        age: 0,
+      });
+      gameAudio.playEnemyShoot('ember_bolt');
+      this.spawnDustBurst(spawnX, spawnY, 6, '#fb923c');
+    } else if (h.kind === 'iron_guardian') {
+      this.enemyProjectiles.push({
+        id: this.nextProjectileId++,
+        kind: 'iron_orb',
+        x: spawnX,
+        y: spawnY - 8,
+        vx: dir * 195,
+        vy: -245,
+        gravity: 560,
+        radius: 9,
+        damage: 22,
+        dir,
+        age: 0,
+      });
+      gameAudio.playEnemyShoot('iron_orb');
+      this.spawnDustBurst(spawnX, spawnY - 8, 8, '#fbbf24');
+    } else if (h.kind === 'frost_knight') {
+      const speeds = [-36, 26];
+      for (const vy of speeds) {
+        this.enemyProjectiles.push({
+          id: this.nextProjectileId++,
+          kind: 'frost_shard',
+          x: spawnX,
+          y: spawnY,
+          vx: dir * 230,
+          vy,
+          gravity: 0,
+          radius: 8,
+          damage: 20,
+          dir,
+          age: 0,
+        });
+      }
+      gameAudio.playEnemyShoot('frost_shard');
+      this.spawnDustBurst(spawnX, spawnY, 10, '#67e8f9');
+    }
+  }
+
+  private updateEnemyProjectiles(dt: number) {
+    if (this.gameState !== 'PLAYING' || this.enemyProjectiles.length === 0) return;
+
+    const activeW = this.crouching ? CROUCH_W : STAND_W;
+    const activeH = this.crouching ? CROUCH_H : STAND_H;
+    const pLeft = this.px - activeW / 2;
+    const pRight = this.px + activeW / 2;
+    const pTop = this.py - activeH;
+    const pBottom = this.py;
+
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const proj = this.enemyProjectiles[i];
+      proj.age += dt;
+      proj.x += proj.vx * dt;
+      proj.vy += proj.gravity * dt;
+      proj.y += proj.vy * dt;
+
+      // Hit player (AABB vs circle)
+      const closestX = Math.max(pLeft, Math.min(proj.x, pRight));
+      const closestY = Math.max(pTop, Math.min(proj.y, pBottom));
+      const dx = proj.x - closestX;
+      const dy = proj.y - closestY;
+      if (dx * dx + dy * dy <= proj.radius * proj.radius) {
+        if (this.invulnTimer <= 0) {
+          this.applyDamage(proj.damage, false, proj.dir);
+        }
+        const burstColor =
+          proj.kind === 'frost_shard'
+            ? '#67e8f9'
+            : proj.kind === 'iron_orb'
+              ? '#fbbf24'
+              : '#fb923c';
+        this.spawnDustBurst(proj.x, proj.y, 10, burstColor);
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+
+      // Impact solid non-oneWay terrain/walls
+      let hitSolid = false;
+      for (const p of this.level.platforms) {
+        if (p.oneWay) continue;
+        if (
+          proj.x + proj.radius >= p.x &&
+          proj.x - proj.radius <= p.x + p.w &&
+          proj.y + proj.radius >= p.y &&
+          proj.y - proj.radius <= p.y + p.h
+        ) {
+          hitSolid = true;
+          break;
+        }
+      }
+      if (hitSolid) {
+        const sparkColor =
+          proj.kind === 'frost_shard'
+            ? '#7dd3fc'
+            : proj.kind === 'iron_orb'
+              ? '#f59e0b'
+              : '#fb923c';
+        this.spawnDustBurst(proj.x, proj.y, 8, sparkColor);
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+
+      if (
+        proj.age > 4 ||
+        proj.x < -120 ||
+        proj.x > this.level.worldWidth + 120 ||
+        proj.y > LOGICAL_HEIGHT + 120
+      ) {
+        this.enemyProjectiles.splice(i, 1);
       }
     }
   }
@@ -2106,7 +2387,16 @@ export class GameEngine {
     }
 
     // 1. Sky, Clouds, Floating Islands, Far & Mid Rolling Hills
-    drawSkyAndParallax(ctx, this.art, this.camX, this.worldOffsetY, this.viewW, this.viewH, this.simTime);
+    drawSkyAndParallax(
+      ctx,
+      this.art,
+      this.camX,
+      this.worldOffsetY,
+      this.viewW,
+      this.viewH,
+      this.simTime,
+      this.level.layoutSeed ?? 0,
+    );
 
     // World Space (offset vertically on tall portrait viewports so ground sits comfortably above controls)
     ctx.save();
@@ -2185,9 +2475,14 @@ export class GameEngine {
     this.drawPlayer(ctx);
     this.drawIceEffects(ctx);
 
-    // 7b. Fireball Projectiles, Boss Projectiles & Explosions
+    // 7b. Fireball Projectiles, Boss Projectiles, Enemy Projectiles & Explosions
     this.drawProjectiles(ctx);
     this.drawBossProjectiles(ctx);
+    for (const proj of this.enemyProjectiles) {
+      if (proj.x > this.camX - 120 && proj.x < this.camX + this.viewW + 120) {
+        drawEnemyProjectile(ctx, proj, this.camX, this.simTime);
+      }
+    }
 
     // 8. Pixel Particles
     for (const p of this.particles) {

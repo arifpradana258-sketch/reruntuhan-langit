@@ -4,6 +4,7 @@ import type {
   Collectible,
   FlowerPatch,
   Hazard,
+  HazardKind,
   Platform,
   WorldProp,
 } from '../types/game';
@@ -13,10 +14,10 @@ export const GROUND_Y = 448; // Logical Y of the main grass meadow surface (on 5
 
 // Physics reachability limits derived from GameEngine (JUMP_VELOCITY = -660, GRAVITY = 1580, MAX_RUN_SPEED = 265)
 const MIN_SURFACE_Y = 212;
-const MAX_SURFACE_Y = 472;
-const MAX_JUMP_CLIMB = 86; // Jump apex is ~138px; 86px leaves generous margin
-const MAX_GAP_FLAT = 122;
-const MAX_GAP_CLIMB = 94;
+const MAX_SURFACE_Y = 474;
+const MAX_JUMP_CLIMB = 84; // Jump apex is ~138px; 84px leaves generous single-jump margin
+const MAX_GAP_FLAT = 120;
+const MAX_GAP_CLIMB = 92;
 const SAFE_SPAWN_X = 200;
 const SAFE_HAZARD_MIN_X = 480;
 
@@ -29,8 +30,9 @@ const SCENIC_BIOMES: readonly BiomeId[] = [
 
 export function pickBiomeForLevel(loopNumber: number): BiomeId {
   if (loopNumber % 5 === 0) return 'obsidian_storm';
-  const nonBossIdx = Math.max(0, loopNumber - 1 - Math.floor((loopNumber - 1) / 5));
-  return SCENIC_BIOMES[nonBossIdx % SCENIC_BIOMES.length];
+  const cycle = Math.floor((loopNumber - 1) / 5);
+  const posInCycle = (loopNumber - 1) % 5; // 0..3
+  return SCENIC_BIOMES[(posInCycle + cycle) % SCENIC_BIOMES.length];
 }
 
 export interface LevelBlueprint {
@@ -46,6 +48,8 @@ export interface LevelBlueprint {
   spawnX: number;
   spawnY: number;
   worldWidth: number;
+  layoutSeed?: number;
+  signature?: string;
   isBossLevel?: boolean;
   arenaMinX?: number;
   arenaMaxX?: number;
@@ -75,6 +79,17 @@ function pick<T>(rng: () => number, arr: readonly T[]): T {
   return arr[Math.floor(rng() * arr.length)];
 }
 
+function shuffle<T>(rng: () => number, arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
 function clampSurfaceY(y: number): number {
   return Math.max(MIN_SURFACE_Y, Math.min(MAX_SURFACE_Y, Math.round(y)));
 }
@@ -93,84 +108,264 @@ function getPlatformEntryY(p: Platform): number {
   return p.y;
 }
 
+type SpawnStyle = 'meadow_grove' | 'stair_balcony' | 'stone_gate' | 'cliff_leap';
+type EndStyle = 'sky_steps' | 'grand_stair' | 'descending_sanctuary' | 'arch_threshold';
+type BossArenaLayout = 'classic_triad' | 'tiered_pyramid' | 'twin_towers' | 'asymmetric_ruins';
+
 type SegmentArchetype =
   | 'stair_terrace'
   | 'floating_chain'
   | 'crouch_arch'
   | 'stepped_plateau'
-  | 'twin_tiers';
+  | 'twin_tiers'
+  | 'sunken_basin'
+  | 'sky_bridge'
+  | 'ruin_colonnade'
+  | 'zigzag_ascent'
+  | 'double_arch_gauntlet'
+  | 'split_courtyard'
+  | 'cascading_falls';
+
+const ALL_ARCHETYPES: readonly SegmentArchetype[] = [
+  'stair_terrace',
+  'floating_chain',
+  'crouch_arch',
+  'stepped_plateau',
+  'twin_tiers',
+  'sunken_basin',
+  'sky_bridge',
+  'ruin_colonnade',
+  'zigzag_ascent',
+  'double_arch_gauntlet',
+  'split_courtyard',
+  'cascading_falls',
+];
+
+const ALL_SPAWN_STYLES: readonly SpawnStyle[] = [
+  'meadow_grove',
+  'stair_balcony',
+  'stone_gate',
+  'cliff_leap',
+];
+
+const ALL_END_STYLES: readonly EndStyle[] = [
+  'sky_steps',
+  'grand_stair',
+  'descending_sanctuary',
+  'arch_threshold',
+];
+
+const ALL_BOSS_LAYOUTS: readonly BossArenaLayout[] = [
+  'classic_triad',
+  'tiered_pyramid',
+  'twin_towers',
+  'asymmetric_ruins',
+];
+
+function parseRecentSignatures(recentSignatures: readonly string[]) {
+  const prevSpawnStyles = new Set<string>();
+  const prevEndStyles = new Set<string>();
+  const prevOpenings = new Set<string>();
+  const prevBossLayouts = new Set<string>();
+  const prevSequences = new Set<string>();
+
+  for (const sig of recentSignatures.slice(-4)) {
+    const parts = sig.split('|');
+    if (parts[0] === 'B') {
+      if (parts[1]) prevBossLayouts.add(parts[1]);
+      continue;
+    }
+    if (parts[0]) prevSpawnStyles.add(parts[0]);
+    if (parts[1]) prevOpenings.add(parts[1]);
+    if (parts[2]) prevEndStyles.add(parts[2]);
+    if (parts[3]) prevSequences.add(parts[3]);
+  }
+
+  return {
+    lastSig: recentSignatures[recentSignatures.length - 1] ?? '',
+    prevSpawnStyles,
+    prevEndStyles,
+    prevOpenings,
+    prevBossLayouts,
+    prevSequences,
+  };
+}
 
 /**
- * Generates a dedicated Stone Golem boss arena every 5th level (5, 10, 15, ...),
- * and a randomized, jump-validated level layout with regular enemies on all other levels.
+ * Generates a dedicated Stone Golem boss arena every 5th level (5, 10, 15, ...)
+ * with varied arena geometry/objects, and a fully non-repeating randomized level
+ * layout, object placement, and enemy layout on all other levels.
  */
-export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlueprint {
-  const effectiveSeed =
+export function generateLevel(
+  loopNumber = 1,
+  variationSeed?: number,
+  recentSignatures: readonly string[] = [],
+): LevelBlueprint {
+  const baseSeed =
     variationSeed !== undefined
-      ? variationSeed
-      : (Date.now() ^ (loopNumber * 2654435761)) >>> 0;
-  const rng = createPrng((effectiveSeed ^ (loopNumber * 7919)) >>> 0);
+      ? variationSeed >>> 0
+      : (Date.now() ^ (loopNumber * 2654435761) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
 
+  const history = parseRecentSignatures(recentSignatures);
+
+  // Retry seed salt up to 5 times if generated signature accidentally matches recent history
+  let chosenSeed = baseSeed;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const attemptSeed = (baseSeed + attempt * 0x9e3779b9) >>> 0;
+    const blueprint = buildLevelWithSeed(loopNumber, attemptSeed, history);
+    if (!blueprint.signature || blueprint.signature !== history.lastSig) {
+      return blueprint;
+    }
+    chosenSeed = attemptSeed;
+  }
+
+  return buildLevelWithSeed(loopNumber, (chosenSeed ^ 0x85ebca6b) >>> 0, history);
+}
+
+function buildLevelWithSeed(
+  loopNumber: number,
+  seed: number,
+  history: ReturnType<typeof parseRecentSignatures>,
+): LevelBlueprint {
+  const rng = createPrng((seed ^ Math.imul(loopNumber, 7919)) >>> 0);
+  const propPool: WorldProp['kind'][] = [
+    'ring_monolith',
+    'stone_statue',
+    'tilted_tablet',
+    'rune_pillar',
+    'willow_tree',
+  ];
+  const ruinProps: WorldProp['kind'][] = [
+    'ring_monolith',
+    'stone_statue',
+    'tilted_tablet',
+    'rune_pillar',
+  ];
+
+  // =========================================================================
+  // BOSS ARENA (every 5th level: 5, 10, 15, ...) — Now also varied per boss!
+  // =========================================================================
   if (loopNumber % 5 === 0) {
-    const arenaW = 1540;
+    const bossLayoutCandidates = ALL_BOSS_LAYOUTS.filter((l) => !history.prevBossLayouts.has(l));
+    const bossLayout = pick(
+      rng,
+      bossLayoutCandidates.length > 0 ? bossLayoutCandidates : ALL_BOSS_LAYOUTS,
+    );
+
+    const arenaW = randInt(rng, 1480, 1740);
+    const groundY = clampSurfaceY(GROUND_Y + randInt(rng, -10, 10));
+    const spawnX = randInt(rng, 150, 210);
+    const bossSpawnX = arenaW - randInt(rng, 420, 560);
+
     const bossPlatforms: Platform[] = [
       {
         id: 'boss_arena_ground',
         x: 0,
-        y: GROUND_Y,
+        y: groundY,
         w: arenaW,
         h: 190,
         kind: 'ground',
       },
-      {
-        id: 'boss_plat_left',
-        x: 240,
-        y: 292,
-        w: 170,
-        h: 32,
-        kind: 'floating',
-        oneWay: true,
-      },
-      {
-        id: 'boss_plat_center',
-        x: 685,
-        y: 256,
-        w: 170,
-        h: 32,
-        kind: 'floating',
-        oneWay: true,
-      },
-      {
-        id: 'boss_plat_right',
-        x: 1130,
-        y: 292,
-        w: 170,
-        h: 32,
-        kind: 'floating',
-        oneWay: true,
-      },
     ];
+    const bossCollectibles: Collectible[] = [];
 
-    const bossCollectibles: Collectible[] = [
-      { id: 'bc1', x: 325, y: 252, kind: 'crystal', collected: false, bobOffset: 0.4 },
-      { id: 'bc2', x: 770, y: 216, kind: 'rune', collected: false, bobOffset: 1.2 },
-      { id: 'bc3', x: 1215, y: 252, kind: 'crystal', collected: false, bobOffset: 2.1 },
-    ];
+    if (bossLayout === 'classic_triad') {
+      const leftY = groundY - randInt(rng, 148, 170);
+      const midY = groundY - randInt(rng, 184, 212);
+      const rightY = groundY - randInt(rng, 148, 170);
+      const leftX = randInt(rng, 210, 280);
+      const midX = Math.round(arenaW * 0.5) - randInt(rng, 70, 105);
+      const rightX = arenaW - randInt(rng, 370, 440);
+      const wL = randInt(rng, 155, 195);
+      const wM = randInt(rng, 160, 210);
+      const wR = randInt(rng, 155, 195);
+      bossPlatforms.push(
+        { id: 'boss_plat_l', x: leftX, y: leftY, w: wL, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_plat_m', x: midX, y: midY, w: wM, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_plat_r', x: rightX, y: rightY, w: wR, h: 32, kind: 'floating', oneWay: true },
+      );
+      bossCollectibles.push(
+        { id: 'bc1', x: leftX + Math.round(wL * 0.5), y: leftY - 40, kind: 'crystal', collected: false, bobOffset: 0.4 },
+        { id: 'bc2', x: midX + Math.round(wM * 0.5), y: midY - 40, kind: 'rune', collected: false, bobOffset: 1.2 },
+        { id: 'bc3', x: rightX + Math.round(wR * 0.5), y: rightY - 40, kind: 'crystal', collected: false, bobOffset: 2.1 },
+      );
+    } else if (bossLayout === 'tiered_pyramid') {
+      const y1 = groundY - randInt(rng, 140, 158);
+      const y2 = y1 - randInt(rng, 66, 78);
+      const cX = Math.round(arenaW * 0.5);
+      const wSide = randInt(rng, 165, 205);
+      const wTop = randInt(rng, 185, 235);
+      const lX = cX - randInt(rng, 350, 430);
+      const rX = cX + randInt(rng, 160, 240);
+      const tX = cX - Math.round(wTop * 0.5) + randInt(rng, -40, 40);
+      bossPlatforms.push(
+        { id: 'boss_pyr_l', x: lX, y: y1, w: wSide, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_pyr_r', x: rX, y: y1 + randInt(rng, -10, 10), w: wSide, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_pyr_top', x: tX, y: y2, w: wTop, h: 34, kind: 'floating', oneWay: true },
+      );
+      bossCollectibles.push(
+        { id: 'bc1', x: lX + Math.round(wSide * 0.5), y: y1 - 38, kind: 'crystal', collected: false, bobOffset: 0.3 },
+        { id: 'bc2', x: tX + Math.round(wTop * 0.35), y: y2 - 40, kind: 'rune', collected: false, bobOffset: 1.4 },
+        { id: 'bc3', x: tX + Math.round(wTop * 0.65), y: y2 - 40, kind: 'rune', collected: false, bobOffset: 2.3 },
+        { id: 'bc4', x: rX + Math.round(wSide * 0.5), y: y1 - 38, kind: 'crystal', collected: false, bobOffset: 0.9 },
+      );
+    } else if (bossLayout === 'twin_towers') {
+      const lX = randInt(rng, 280, 360);
+      const rX = arenaW - randInt(rng, 520, 620);
+      const lowY = groundY - randInt(rng, 144, 162);
+      const highY = lowY - randInt(rng, 68, 82);
+      const wA = randInt(rng, 175, 220);
+      const wB = randInt(rng, 155, 195);
+      bossPlatforms.push(
+        { id: 'boss_tw_l1', x: lX, y: lowY, w: wA, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_tw_l2', x: lX + randInt(rng, 90, 150), y: highY, w: wB, h: 30, kind: 'floating', oneWay: true },
+        { id: 'boss_tw_r1', x: rX, y: lowY + randInt(rng, -8, 8), w: wA, h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_tw_r2', x: rX - randInt(rng, 60, 120), y: highY, w: wB, h: 30, kind: 'floating', oneWay: true },
+      );
+      bossCollectibles.push(
+        { id: 'bc1', x: lX + Math.round(wA * 0.5), y: lowY - 38, kind: 'crystal', collected: false, bobOffset: 0.6 },
+        { id: 'bc2', x: lX + 120 + Math.round(wB * 0.5), y: highY - 40, kind: 'rune', collected: false, bobOffset: 1.7 },
+        { id: 'bc3', x: rX - 70 + Math.round(wB * 0.5), y: highY - 40, kind: 'rune', collected: false, bobOffset: 2.5 },
+      );
+    } else {
+      // 'asymmetric_ruins'
+      const p1X = randInt(rng, 220, 300);
+      const p1Y = groundY - randInt(rng, 142, 162);
+      const p2X = p1X + randInt(rng, 240, 320);
+      const p2Y = p1Y - randInt(rng, 52, 72);
+      const p3X = arenaW - randInt(rng, 520, 600);
+      const p3Y = groundY - randInt(rng, 152, 180);
+      bossPlatforms.push(
+        { id: 'boss_as_1', x: p1X, y: p1Y, w: randInt(rng, 160, 200), h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_as_2', x: p2X, y: p2Y, w: randInt(rng, 180, 230), h: 32, kind: 'floating', oneWay: true },
+        { id: 'boss_as_3', x: p3X, y: p3Y, w: randInt(rng, 175, 225), h: 32, kind: 'floating', oneWay: true },
+      );
+      bossCollectibles.push(
+        { id: 'bc1', x: p1X + 85, y: p1Y - 40, kind: 'crystal', collected: false, bobOffset: 0.5 },
+        { id: 'bc2', x: p2X + 100, y: p2Y - 40, kind: 'rune', collected: false, bobOffset: 1.6 },
+        { id: 'bc3', x: p3X + 95, y: p3Y - 40, kind: 'crystal', collected: false, bobOffset: 2.4 },
+      );
+    }
 
-    const bossProps: WorldProp[] = [
-      { x: 105, y: GROUND_Y, kind: 'willow_tree', scale: 0.96 },
-      { x: 480, y: GROUND_Y, kind: 'ring_monolith', scale: 0.92 },
-      { x: 770, y: GROUND_Y, kind: 'stone_statue', scale: 1.05 },
-      { x: 1050, y: GROUND_Y, kind: 'tilted_tablet', scale: 0.9 },
-      { x: 1410, y: GROUND_Y, kind: 'willow_tree', scale: 0.98 },
-    ];
+    const bossProps: WorldProp[] = [];
+    const propCount = randInt(rng, 4, 7);
+    let px = randInt(rng, 70, 130);
+    for (let i = 0; i < propCount && px < arenaW - 90; i++) {
+      bossProps.push({
+        x: px,
+        y: groundY,
+        kind: pick(rng, propPool),
+        scale: Number(randRange(rng, 0.82, 1.12).toFixed(2)),
+      });
+      px += randInt(rng, 210, 340);
+    }
 
     const bossFlowers: FlowerPatch[] = [];
     const colors: Array<'white' | 'blue' | 'gold'> = ['white', 'blue', 'gold'];
-    for (let x = 70; x < arenaW - 70; x += 115) {
+    for (let fx = randInt(rng, 55, 95); fx < arenaW - 60; fx += randInt(rng, 85, 145)) {
       bossFlowers.push({
-        x: x + randInt(rng, 0, 45),
-        y: GROUND_Y,
+        x: fx,
+        y: groundY,
         color: pick(rng, colors),
       });
     }
@@ -184,18 +379,23 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       props: bossProps,
       flowers: bossFlowers,
       goalX: -9999,
-      goalY: GROUND_Y,
-      spawnX: 180,
-      spawnY: GROUND_Y,
+      goalY: groundY,
+      spawnX,
+      spawnY: groundY,
       worldWidth: arenaW,
+      layoutSeed: seed,
+      signature: `B|${bossLayout}`,
       isBossLevel: true,
       arenaMinX: 180,
       arenaMaxX: arenaW - 140,
-      bossSpawnX: 1040,
-      bossSpawnY: GROUND_Y,
+      bossSpawnX,
+      bossSpawnY: groundY,
     };
   }
 
+  // =========================================================================
+  // NORMAL LEVELS — RICH 12-ARCHETYPE ANTI-REPETITION PROCEDURAL WORLD
+  // =========================================================================
   const platforms: Platform[] = [];
   const mainPath: Platform[] = [];
   const archZones: Array<{ x1: number; x2: number }> = [];
@@ -205,8 +405,8 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
   const props: WorldProp[] = [];
   const flowers: FlowerPatch[] = [];
 
-  const speedScale = 1 + Math.min(0.8, (loopNumber - 1) * 0.12);
-  const targetEnemyBoost = Math.min(5, Math.max(0, loopNumber - 1));
+  const speedScale = 1 + Math.min(0.85, (loopNumber - 1) * 0.11);
+  const targetEnemyBoost = Math.min(6, Math.max(0, loopNumber - 1));
   let colIdx = 1;
   let hazIdx = 1;
   let platIdx = 1;
@@ -222,11 +422,35 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     });
   };
 
+  const addCollectibleArc = (startX: number, endX: number, baseY: number, count: number, lift = 28) => {
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const x = startX + (endX - startX) * t;
+      const arc = Math.sin(t * Math.PI) * lift;
+      addCollectible(x, baseY - arc, i === Math.floor(count / 2) && rng() > 0.6 ? 'rune' : 'crystal');
+    }
+  };
+
   const overlapsArch = (minX: number, maxX: number): boolean => {
-    return archZones.some((az) => maxX > az.x1 - 22 && minX < az.x2 + 22);
+    return archZones.some((az) => maxX > az.x1 - 24 && minX < az.x2 + 24);
   };
 
   let platformEnemyCount = 0;
+
+  const getEnemyProfile = (kind: HazardKind) => {
+    switch (kind) {
+      case 'iron_guardian':
+        return { hp: 30, radius: 23, speedMult: 0.82, hoverMin: 44, hoverMax: 52 };
+      case 'frost_knight':
+        return { hp: 45, radius: 23, speedMult: 0.88, hoverMin: 48, hoverMax: 58 };
+      case 'ember_imp':
+        return { hp: 15, radius: 19, speedMult: 1.18, hoverMin: 54, hoverMax: 76 };
+      case 'sentinel':
+        return { hp: 15, radius: 20, speedMult: 1.0, hoverMin: 45, hoverMax: 58 };
+      default:
+        return { hp: 15, radius: 20, speedMult: 1.02, hoverMin: 52, hoverMax: 74 };
+    }
+  };
 
   const addHazard = (
     x: number,
@@ -234,51 +458,66 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     maxX: number,
     surfaceY: number,
     baseSpeed: number,
-    kind?: 'wisp' | 'sentinel',
+    kind?: HazardKind,
     ignoreArchCheck = false,
-  ) => {
+  ): boolean => {
     const safeMin = Math.max(SAFE_HAZARD_MIN_X, Math.round(minX));
     const safeMax = Math.round(maxX);
-    if (safeMax - safeMin < 80) return;
-    if (!ignoreArchCheck && overlapsArch(safeMin, safeMax)) return;
+    const span = safeMax - safeMin;
+    if (span < 78) return false;
+    if (!ignoreArchCheck && overlapsArch(safeMin, safeMax)) return false;
 
-    const clampedX = Math.max(safeMin + 12, Math.min(safeMax - 12, Math.round(x)));
+    let chosenKind: HazardKind;
+    if (kind) {
+      if ((kind === 'wisp' || kind === 'sentinel') && rng() < 0.3) {
+        chosenKind = 'ember_imp';
+      } else {
+        chosenKind = kind;
+      }
+    } else if (span >= 145 && rng() < 0.42) {
+      chosenKind = rng() > 0.5 ? 'iron_guardian' : 'frost_knight';
+    } else {
+      chosenKind = pick(rng, ['sentinel', 'wisp', 'ember_imp'] as const);
+    }
+
+    const profile = getEnemyProfile(chosenKind);
+    const hoverOffset = randInt(rng, profile.hoverMin, profile.hoverMax);
+    const jitteredX = Math.max(
+      safeMin + 14,
+      Math.min(safeMax - 14, Math.round(x + randInt(rng, -26, 26))),
+    );
     const dir = rng() > 0.5 ? 1 : -1;
+    const variedSpeed = Math.round(baseSpeed * profile.speedMult * randRange(rng, 0.86, 1.2) * speedScale);
+
     hazards.push({
       id: `h${hazIdx++}`,
-      x: clampedX,
-      y: Math.round(surfaceY - 58),
+      x: jitteredX,
+      y: Math.round(surfaceY - hoverOffset),
       minX: safeMin,
       maxX: safeMax,
-      vx: Math.round(baseSpeed * speedScale) * dir,
-      radius: 20,
-      kind: kind ?? (rng() > 0.5 ? 'sentinel' : 'wisp'),
+      vx: Math.max(40, variedSpeed) * dir,
+      radius: profile.radius,
+      kind: chosenKind,
       phase: Number((rng() * 3.14).toFixed(2)),
+      hp: profile.hp,
+      maxHp: profile.hp,
     });
+    return true;
   };
 
   const addPlatformHazard = (
     plat: Platform,
     baseSpeed: number,
-    kind?: 'wisp' | 'sentinel',
+    kind?: HazardKind,
   ): boolean => {
     if (plat.kind !== 'floating') return false;
     if (plat.x < SAFE_HAZARD_MIN_X) return false;
-    const minX = Math.round(plat.x + 36);
-    const maxX = Math.round(plat.x + plat.w - 24);
-    if (maxX - minX < 80) return false;
+    const minX = Math.round(plat.x + 28);
+    const maxX = Math.round(plat.x + plat.w - 26);
+    if (maxX - minX < 76) return false;
 
-    const before = hazards.length;
-    addHazard(
-      Math.round((minX + maxX) * 0.55),
-      minX,
-      maxX,
-      plat.y,
-      baseSpeed,
-      kind,
-      true,
-    );
-    if (hazards.length > before) {
+    const centerFrac = randRange(rng, 0.35, 0.65);
+    if (addHazard(minX + (maxX - minX) * centerFrac, minX, maxX, plat.y, baseSpeed, kind, true)) {
       platformEnemyCount++;
       return true;
     }
@@ -286,84 +525,203 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
   };
 
   const addFlowersAlong = (startX: number, endX: number, surfaceY: number, count: number) => {
-    if (endX - startX < 64) return;
+    if (endX - startX < 64 || count <= 0) return;
     const colors: Array<'white' | 'blue' | 'gold'> = ['white', 'blue', 'gold'];
     for (let i = 0; i < count; i++) {
       flowers.push({
-        x: Math.round(randRange(rng, startX + 24, endX - 24)),
+        x: Math.round(randRange(rng, startX + 20, endX - 20)),
         y: surfaceY,
         color: pick(rng, colors),
       });
     }
   };
 
-  const propPool: WorldProp['kind'][] = ['ring_monolith', 'stone_statue', 'tilted_tablet', 'rune_pillar'];
+  const maybeAddCheckpoint = (x: number, y: number, minXAllowed: number) => {
+    if (x >= nextCheckpointTarget && cpIdx <= 3 && x >= minXAllowed) {
+      checkpoints.push({ id: `cp${cpIdx++}`, x: Math.round(x), y: Math.round(y), activated: false });
+      props.push({ x: Math.round(x), y: Math.round(y), kind: 'rune_pillar', scale: 1 });
+      nextCheckpointTarget = x + randInt(rng, 1150, 1520);
+      return true;
+    }
+    return false;
+  };
 
   // =========================================================================
-  // 1. GUARANTEED SAFE SPAWN ZONE (x: 0 .. spawnW, player spawns at x = 200)
-  // Right after spawnW (~450..560), randomized terrain immediately starts!
+  // 1. VARIED SPAWN ZONE (4 distinct opening silhouettes, always safe)
   // =========================================================================
-  const spawnW = randInt(rng, 450, 560);
+  const spawnCandidates = ALL_SPAWN_STYLES.filter((s) => !history.prevSpawnStyles.has(s));
+  const spawnStyle = pick(rng, spawnCandidates.length > 0 ? spawnCandidates : ALL_SPAWN_STYLES);
+
+  const spawnY = clampSurfaceY(GROUND_Y + randInt(rng, -32, 12));
+  const spawnW =
+    spawnStyle === 'cliff_leap'
+      ? randInt(rng, 340, 420)
+      : spawnStyle === 'stair_balcony'
+        ? randInt(rng, 520, 640)
+        : randInt(rng, 420, 560);
+
   const spawnGround: Platform = {
     id: 'g_spawn',
     x: 0,
-    y: GROUND_Y,
+    y: spawnY,
     w: spawnW,
-    h: 170,
+    h: 190,
     kind: 'ground',
   };
   platforms.push(spawnGround);
   mainPath.push(spawnGround);
 
-  props.push({
-    x: randInt(rng, 85, 145),
-    y: GROUND_Y,
-    kind: pick(rng, propPool),
-    scale: Number(randRange(rng, 0.85, 1.02).toFixed(2)),
-  });
-  props.push({
-    x: randInt(rng, 290, Math.min(390, spawnW - 80)),
-    y: GROUND_Y,
-    kind: pick(rng, ['willow_tree', 'stone_statue', 'ring_monolith']),
-    scale: Number(randRange(rng, 0.82, 0.96).toFixed(2)),
-  });
-  addCollectible(randInt(rng, 330, spawnW - 55), GROUND_Y - 38, 'crystal');
-  addFlowersAlong(40, spawnW - 20, GROUND_Y, randInt(rng, 3, 5));
+  if (spawnStyle === 'meadow_grove') {
+    props.push({
+      x: randInt(rng, 68, 130),
+      y: spawnY,
+      kind: pick(rng, ['willow_tree', 'ring_monolith']),
+      scale: Number(randRange(rng, 0.86, 1.06).toFixed(2)),
+    });
+    if (rng() > 0.25) {
+      props.push({
+        x: randInt(rng, 290, spawnW - 70),
+        y: spawnY,
+        kind: pick(rng, propPool),
+        scale: Number(randRange(rng, 0.8, 0.98).toFixed(2)),
+      });
+    }
+    addCollectibleArc(295, spawnW - 45, spawnY - 36, randInt(rng, 1, 2), 20);
+  } else if (spawnStyle === 'stair_balcony') {
+    const sW = randInt(rng, 108, 142);
+    const sH = randInt(rng, 64, 78);
+    const sX = randInt(rng, 270, 320);
+    platforms.push({
+      id: `st_${platIdx++}`,
+      x: sX,
+      y: spawnY - sH,
+      w: sW,
+      h: sH,
+      kind: 'stairs',
+      oneWay: true,
+      stairDir: 'up',
+    });
+    const balW = randInt(rng, 145, 195);
+    const balX = Math.min(spawnW - 20, sX + sW + randInt(rng, 8, 28));
+    const balY = clampSurfaceY(spawnY - randInt(rng, 146, 158));
+    platforms.push({
+      id: `fl_${platIdx++}`,
+      x: balX,
+      y: balY,
+      w: balW,
+      h: 30,
+      kind: 'floating',
+      oneWay: true,
+    });
+    addCollectible(balX + balW * 0.5, balY - 38, 'rune');
+    props.push({
+      x: randInt(rng, 75, 130),
+      y: spawnY,
+      kind: pick(rng, ruinProps),
+      scale: 0.92,
+    });
+  } else if (spawnStyle === 'stone_gate') {
+    props.push({
+      x: randInt(rng, 95, 140),
+      y: spawnY,
+      kind: 'stone_statue',
+      scale: Number(randRange(rng, 0.92, 1.08).toFixed(2)),
+    });
+    props.push({
+      x: randInt(rng, 285, Math.min(350, spawnW - 120)),
+      y: spawnY,
+      kind: 'ring_monolith',
+      scale: 0.94,
+    });
+    if (spawnW >= 480) {
+      const gateW = randInt(rng, 115, 150);
+      const gateX = spawnW - gateW - randInt(rng, 35, 65);
+      platforms.push({
+        id: `arch_${platIdx++}`,
+        x: gateX,
+        y: spawnY - 158,
+        w: gateW,
+        h: 54,
+        kind: 'arch_ceiling',
+        oneWay: false,
+      });
+      archZones.push({ x1: gateX, x2: gateX + gateW });
+      addCollectible(gateX + gateW * 0.5, spawnY - 34, 'crystal');
+    }
+  } else {
+    // 'cliff_leap'
+    props.push({
+      x: randInt(rng, 70, 125),
+      y: spawnY,
+      kind: pick(rng, ['tilted_tablet', 'rune_pillar', 'willow_tree']),
+      scale: 0.9,
+    });
+    addCollectible(spawnW - 48, spawnY - 42, 'crystal');
+  }
+  addFlowersAlong(40, spawnW - 20, spawnY, randInt(rng, 2, 6));
 
   // =========================================================================
-  // 2. PROCEDURAL CHAIN OF RANDOMIZED PLATFORMS, STAIRS, ARCHES & ENEMIES
+  // 2. NON-REPEATING PROCEDURAL ARCHETYPE DECK (12 DISTINCT STRUCTURAL TYPES)
   // =========================================================================
-  const targetEndX = randInt(rng, 3850, 4450);
+  const targetEndX = randInt(rng, 3350, 4680);
   let cursorX = spawnW;
-  let lastGroundY = GROUND_Y;
+  let lastGroundY = spawnY;
   let lastArchetype: SegmentArchetype | null = null;
   let segCount = 0;
   let cpIdx = 1;
-  let nextCheckpointTarget = randInt(rng, 1300, 1550);
+  let nextCheckpointTarget = randInt(rng, 1180, 1580);
 
-  const allArchetypes: SegmentArchetype[] = [
-    'stair_terrace',
-    'floating_chain',
-    'crouch_arch',
-    'stepped_plateau',
-    'twin_tiers',
+  // Build a shuffled deck so every level draws a fresh, non-repeating combination
+  const deck = shuffle(rng, ALL_ARCHETYPES);
+  // Ensure the very first segment after spawn never repeats recent openings
+  const firstPool = ALL_ARCHETYPES.filter(
+    (a) =>
+      !history.prevOpenings.has(a) &&
+      (spawnStyle !== 'cliff_leap' || a !== 'crouch_arch'),
+  );
+  const firstArchetype =
+    spawnStyle === 'cliff_leap'
+      ? pick(
+          rng,
+          firstPool.filter((a) =>
+            ['floating_chain', 'sky_bridge', 'ruin_colonnade', 'zigzag_ascent'].includes(a),
+          ).length > 0
+            ? firstPool.filter((a) =>
+                ['floating_chain', 'sky_bridge', 'ruin_colonnade', 'zigzag_ascent'].includes(a),
+              )
+            : ['floating_chain', 'sky_bridge', 'ruin_colonnade'] as const,
+        )
+      : pick(rng, firstPool.length > 0 ? firstPool : ALL_ARCHETYPES);
+
+  const orderedDeck: SegmentArchetype[] = [
+    firstArchetype,
+    ...deck.filter((a) => a !== firstArchetype),
   ];
+  let deckIndex = 0;
+  const usedArchetypes: SegmentArchetype[] = [];
 
-  // Guarantee at least one stair early on so the player sees randomized stairs quickly
   while (cursorX < targetEndX) {
-    const candidates = allArchetypes.filter((t) => t !== lastArchetype);
-    const chosen: SegmentArchetype =
-      segCount === 0
-        ? pick(rng, ['stair_terrace', 'stepped_plateau', 'floating_chain'])
-        : pick(rng, candidates);
+    let chosen: SegmentArchetype;
+    if (deckIndex < orderedDeck.length) {
+      chosen = orderedDeck[deckIndex++];
+      if (chosen === lastArchetype && deckIndex < orderedDeck.length) {
+        const swap = orderedDeck[deckIndex];
+        orderedDeck[deckIndex] = chosen;
+        chosen = swap;
+      }
+    } else {
+      const candidates = ALL_ARCHETYPES.filter((t) => t !== lastArchetype);
+      chosen = pick(rng, candidates);
+    }
+
     lastArchetype = chosen;
+    usedArchetypes.push(chosen);
     segCount++;
 
     if (chosen === 'stair_terrace') {
-      const gap = segCount === 1 ? randInt(rng, 52, 92) : randInt(rng, 58, 112);
-      const stepDeltaY = randInt(rng, -56, 32);
-      const surfY = clampSurfaceY(Math.max(372, lastGroundY + stepDeltaY));
-      const segW = randInt(rng, 440, 640);
+      const gap = randInt(rng, 52, 112);
+      const surfY = clampSurfaceY(Math.max(366, lastGroundY + randInt(rng, -56, 40)));
+      const segW = randInt(rng, 430, 650);
       const segX = cursorX + gap;
 
       const groundSeg: Platform = {
@@ -376,19 +734,12 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       };
       platforms.push(groundSeg);
       mainPath.push(groundSeg);
+      maybeAddCheckpoint(segX + randInt(rng, 42, 74), surfY, segX + 36);
 
-      if (segX >= nextCheckpointTarget && cpIdx <= 3) {
-        const cpX = segX + 46;
-        checkpoints.push({ id: `cp${cpIdx++}`, x: cpX, y: surfY, activated: false });
-        props.push({ x: cpX, y: surfY, kind: 'rune_pillar', scale: 1 });
-        nextCheckpointTarget = segX + randInt(rng, 1250, 1500);
-      }
-
-      // Randomized Staircase placed dynamically along this ground span
-      const stairW = randInt(rng, 114, 158);
+      const stairW = randInt(rng, 112, 160);
       const stairH = randInt(rng, 68, 82);
-      const stairX = segX + randInt(rng, 75, Math.max(95, segW - stairW - 220));
-      const stairDir: 'up' | 'down' = rng() > 0.28 ? 'up' : 'down';
+      const stairX = segX + randInt(rng, 60, Math.max(85, segW - stairW - 200));
+      const stairDir: 'up' | 'down' = rng() > 0.35 ? 'up' : 'down';
 
       const stairPlat: Platform = {
         id: `st_${platIdx++}`,
@@ -402,14 +753,12 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       };
       platforms.push(stairPlat);
 
-      // Randomized Floating Terrace positioned strictly above standing head height (bottom <= surfY - 118)
-      // while staying within easy jump reach (<= 80px) from the top of the stairs
-      const terraceW = randInt(rng, 160, 245);
-      const terraceY = clampSurfaceY(Math.min(surfY - 150, stairPlat.y - randInt(rng, 68, 80)));
+      const terraceW = randInt(rng, 155, 250);
+      const terraceY = clampSurfaceY(Math.min(surfY - 148, stairPlat.y - randInt(rng, 66, 80)));
       const terraceX =
         stairDir === 'up'
-          ? stairX + stairW + randInt(rng, -12, 48)
-          : Math.max(segX + 20, stairX - terraceW + randInt(rng, -36, 16));
+          ? stairX + stairW + randInt(rng, -14, 52)
+          : Math.max(segX + 20, stairX - terraceW + randInt(rng, -38, 18));
 
       const terracePlat: Platform = {
         id: `fl_${platIdx++}`,
@@ -423,201 +772,233 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       platforms.push(terracePlat);
 
       if (rng() > 0.25 || platformEnemyCount < 1) {
-        addPlatformHazard(terracePlat, randInt(rng, 58, 78), 'wisp');
+        addPlatformHazard(terracePlat, randInt(rng, 58, 84), rng() > 0.4 ? 'wisp' : 'sentinel');
       }
 
       addCollectible(stairX + stairW * 0.5, stairPlat.y - 26, 'crystal');
-      addCollectible(terraceX + terraceW * 0.5, terraceY - 38, rng() > 0.4 ? 'rune' : 'crystal');
+      addCollectible(terraceX + terraceW * 0.5, terraceY - 38, rng() > 0.45 ? 'rune' : 'crystal');
 
-      if (rng() > 0.35) {
+      if (rng() > 0.3) {
         props.push({
           x: terraceX + randInt(rng, 40, terraceW - 40),
           y: terraceY,
-          kind: pick(rng, ['ring_monolith', 'tilted_tablet']),
-          scale: 0.78,
+          kind: pick(rng, ruinProps),
+          scale: Number(randRange(rng, 0.74, 0.88).toFixed(2)),
         });
       }
       props.push({
-        x: segX + segW - randInt(rng, 55, 110),
+        x: segX + segW - randInt(rng, 52, 120),
         y: surfY,
-        kind: pick(rng, ['willow_tree', 'stone_statue', 'ring_monolith']),
-        scale: Number(randRange(rng, 0.85, 1.02).toFixed(2)),
+        kind: pick(rng, propPool),
+        scale: Number(randRange(rng, 0.84, 1.06).toFixed(2)),
       });
-      addFlowersAlong(segX, segX + segW, surfY, randInt(rng, 3, 6));
+      addFlowersAlong(segX, segX + segW, surfY, randInt(rng, 2, 6));
 
-      // Enemy patrolling open space after or before stairs
       const rightOpenSpan = segX + segW - (stairX + stairW + 24);
-      if (rightOpenSpan >= 120) {
+      const leftOpenSpan = stairX - (segX + 50);
+      if (rightOpenSpan >= 115 && (leftOpenSpan < 115 || rng() > 0.4)) {
         addHazard(
           stairX + stairW + rightOpenSpan * 0.5,
           stairX + stairW + 24,
-          segX + segW - 36,
+          segX + segW - 34,
           surfY,
-          randInt(rng, 70, 92),
+          randInt(rng, 68, 96),
         );
-      } else if (stairX - (segX + 55) >= 120) {
+      } else if (leftOpenSpan >= 115) {
         addHazard(
-          (segX + 55 + stairX) * 0.5,
-          segX + 55,
+          (segX + 50 + stairX) * 0.5,
+          segX + 50,
           stairX - 18,
           surfY,
-          randInt(rng, 68, 88),
+          randInt(rng, 66, 92),
         );
       }
 
       cursorX = segX + segW;
       lastGroundY = surfY;
     } else if (chosen === 'stepped_plateau') {
-      // Lower entry span + ascending staircase climbing onto an elevated solid plateau (or vice versa)
-      const lowerW = randInt(rng, 250, 360);
-      const lowerY = clampSurfaceY(Math.max(395, lastGroundY + randInt(rng, -24, 24)));
-      const lowerX = cursorX + randInt(rng, 56, 108);
+      const ascending = rng() > 0.32 || lastGroundY > 420;
+      const lowerW = randInt(rng, 240, 380);
+      const lowerY = clampSurfaceY(Math.max(350, lastGroundY + randInt(rng, -28, 30)));
+      const lowerX = cursorX + randInt(rng, 54, 110);
 
       const lowerSeg: Platform = {
         id: `g_${platIdx++}`,
         x: lowerX,
         y: lowerY,
         w: lowerW,
-        h: 190,
+        h: 210,
         kind: 'ground',
       };
       platforms.push(lowerSeg);
       mainPath.push(lowerSeg);
 
-      const stairW = randInt(rng, 105, 150);
-      const stairH = randInt(rng, 48, 76);
-      const stairX = lowerX + lowerW - stairW + randInt(rng, 10, 48);
-      const stairPlat: Platform = {
-        id: `st_${platIdx++}`,
-        x: stairX,
-        y: lowerY - stairH,
-        w: stairW,
-        h: stairH,
-        kind: 'stairs',
-        oneWay: true,
-        stairDir: 'up',
-      };
-      platforms.push(stairPlat);
-      mainPath.push(stairPlat);
-
-      const upperY = clampSurfaceY(Math.max(372, stairPlat.y - randInt(rng, -4, 34)));
-      const upperX = stairX + stairW + randInt(rng, 18, 66);
-      const upperW = randInt(rng, 320, 480);
-
-      const upperSeg: Platform = {
-        id: `g_${platIdx++}`,
-        x: upperX,
-        y: upperY,
-        w: upperW,
-        h: 220,
-        kind: 'ground',
-      };
-      platforms.push(upperSeg);
-      mainPath.push(upperSeg);
-
-      if (upperX >= nextCheckpointTarget && cpIdx <= 3) {
-        const cpX = upperX + 46;
-        checkpoints.push({ id: `cp${cpIdx++}`, x: cpX, y: upperY, activated: false });
-        props.push({ x: cpX, y: upperY, kind: 'rune_pillar', scale: 1 });
-        nextCheckpointTarget = upperX + randInt(rng, 1250, 1500);
-      }
-
-      // Optional upper bonus terrace reached via its own stairs (keeps floating bottom >= 120px above upperY)
-      let upperStairEnd = upperX + 48;
-      if (rng() > 0.45 && upperW >= 400 && upperY >= 372) {
-        const bStairW = randInt(rng, 98, 124);
-        const bStairH = randInt(rng, 68, 80);
-        const bStairX = upperX + randInt(rng, 48, 95);
-        platforms.push({
+      if (ascending) {
+        const stairW = randInt(rng, 102, 152);
+        const stairH = randInt(rng, 48, 76);
+        const stairX = lowerX + lowerW - stairW + randInt(rng, 8, 46);
+        const stairPlat: Platform = {
           id: `st_${platIdx++}`,
-          x: bStairX,
-          y: upperY - bStairH,
-          w: bStairW,
-          h: bStairH,
+          x: stairX,
+          y: lowerY - stairH,
+          w: stairW,
+          h: stairH,
           kind: 'stairs',
           oneWay: true,
           stairDir: 'up',
-        });
-        upperStairEnd = bStairX + bStairW + 26;
-
-        const bonusW = randInt(rng, 155, 200);
-        const bonusX = bStairX + bStairW + randInt(rng, 8, 36);
-        const bonusY = clampSurfaceY(upperY - randInt(rng, 150, 158));
-        const bonusPlat: Platform = {
-          id: `fl_${platIdx++}`,
-          x: bonusX,
-          y: bonusY,
-          w: bonusW,
-          h: 30,
-          kind: 'floating',
-          oneWay: true,
         };
-        platforms.push(bonusPlat);
-        if (rng() > 0.35) {
-          addPlatformHazard(bonusPlat, randInt(rng, 56, 74), 'sentinel');
+        platforms.push(stairPlat);
+        mainPath.push(stairPlat);
+
+        const upperY = clampSurfaceY(Math.max(340, stairPlat.y - randInt(rng, -4, 34)));
+        const upperX = stairX + stairW + randInt(rng, 16, 68);
+        const upperW = randInt(rng, 300, 490);
+
+        const upperSeg: Platform = {
+          id: `g_${platIdx++}`,
+          x: upperX,
+          y: upperY,
+          w: upperW,
+          h: 240,
+          kind: 'ground',
+        };
+        platforms.push(upperSeg);
+        mainPath.push(upperSeg);
+        maybeAddCheckpoint(upperX + 48, upperY, upperX + 36);
+
+        let upperStairEnd = upperX + 48;
+        if (rng() > 0.4 && upperW >= 390 && upperY >= 360) {
+          const bStairW = randInt(rng, 96, 126);
+          const bStairH = randInt(rng, 68, 80);
+          const bStairX = upperX + randInt(rng, 45, 95);
+          platforms.push({
+            id: `st_${platIdx++}`,
+            x: bStairX,
+            y: upperY - bStairH,
+            w: bStairW,
+            h: bStairH,
+            kind: 'stairs',
+            oneWay: true,
+            stairDir: 'up',
+          });
+          upperStairEnd = bStairX + bStairW + 24;
+
+          const bonusW = randInt(rng, 150, 210);
+          const bonusX = bStairX + bStairW + randInt(rng, 8, 38);
+          const bonusY = clampSurfaceY(upperY - randInt(rng, 148, 160));
+          const bonusPlat: Platform = {
+            id: `fl_${platIdx++}`,
+            x: bonusX,
+            y: bonusY,
+            w: bonusW,
+            h: 30,
+            kind: 'floating',
+            oneWay: true,
+          };
+          platforms.push(bonusPlat);
+          if (rng() > 0.35) {
+            addPlatformHazard(bonusPlat, randInt(rng, 56, 78), 'sentinel');
+          }
+          addCollectible(bonusX + bonusW * 0.5, bonusY - 38, 'rune');
         }
-        addCollectible(bonusX + bonusW * 0.5, bonusY - 38, 'rune');
-      }
 
-      addCollectible(stairX + stairW * 0.55, stairPlat.y - 26, 'crystal');
-      addCollectible(upperX + upperW * 0.65, upperY - 38, 'crystal');
-      props.push({
-        x: lowerX + randInt(rng, 50, Math.max(65, lowerW - 110)),
-        y: lowerY,
-        kind: pick(rng, propPool),
-        scale: 0.92,
-      });
-      props.push({
-        x: upperX + randInt(rng, 90, upperW - 70),
-        y: upperY,
-        kind: pick(rng, ['willow_tree', 'stone_statue', 'ring_monolith']),
-        scale: 0.95,
-      });
-      addFlowersAlong(lowerX, lowerX + lowerW, lowerY, 3);
-      addFlowersAlong(upperX, upperX + upperW, upperY, 4);
+        addCollectible(stairX + stairW * 0.55, stairPlat.y - 26, 'crystal');
+        addCollectible(upperX + upperW * 0.65, upperY - 38, rng() > 0.5 ? 'rune' : 'crystal');
+        props.push({
+          x: lowerX + randInt(rng, 45, Math.max(60, lowerW - 105)),
+          y: lowerY,
+          kind: pick(rng, propPool),
+          scale: Number(randRange(rng, 0.85, 1.05).toFixed(2)),
+        });
+        props.push({
+          x: upperX + randInt(rng, 95, upperW - 65),
+          y: upperY,
+          kind: pick(rng, propPool),
+          scale: Number(randRange(rng, 0.85, 1.05).toFixed(2)),
+        });
+        addFlowersAlong(lowerX, lowerX + lowerW, lowerY, randInt(rng, 2, 4));
+        addFlowersAlong(upperX, upperX + upperW, upperY, randInt(rng, 3, 5));
 
-      addHazard(
-        (upperStairEnd + upperX + upperW - 42) * 0.5,
-        upperStairEnd,
-        upperX + upperW - 42,
-        upperY,
-        randInt(rng, 72, 94),
-      );
-      if (targetEnemyBoost >= 1 && lowerW >= 260) {
         addHazard(
-          lowerX + lowerW * 0.4,
-          lowerX + 38,
-          Math.min(stairX - 18, lowerX + lowerW - 45),
-          lowerY,
-          68,
-          'wisp',
+          (upperStairEnd + upperX + upperW - 40) * 0.5,
+          upperStairEnd,
+          upperX + upperW - 40,
+          upperY,
+          randInt(rng, 70, 96),
         );
-      }
+        if (targetEnemyBoost >= 1 && lowerW >= 250 && rng() > 0.35) {
+          addHazard(
+            lowerX + lowerW * 0.4,
+            lowerX + 38,
+            Math.min(stairX - 18, lowerX + lowerW - 42),
+            lowerY,
+            randInt(rng, 64, 86),
+            'wisp',
+          );
+        }
 
-      cursorX = upperX + upperW;
-      lastGroundY = upperY;
+        cursorX = upperX + upperW;
+        lastGroundY = upperY;
+      } else {
+        // Descending plateau drop + lower wide ruin terrace
+        const dropY = clampSurfaceY(lowerY + randInt(rng, 44, 72));
+        const dropX = lowerX + lowerW + randInt(rng, 58, 108);
+        const dropW = randInt(rng, 340, 480);
+        const dropSeg: Platform = {
+          id: `g_${platIdx++}`,
+          x: dropX,
+          y: dropY,
+          w: dropW,
+          h: 190,
+          kind: 'ground',
+        };
+        platforms.push(dropSeg);
+        mainPath.push(dropSeg);
+        maybeAddCheckpoint(dropX + 52, dropY, dropX + 40);
+
+        addCollectibleArc(lowerX + lowerW + 15, dropX + 40, Math.min(lowerY, dropY) - 42, 2, 24);
+        props.push({
+          x: dropX + randInt(rng, 80, dropW - 80),
+          y: dropY,
+          kind: pick(rng, propPool),
+          scale: 0.96,
+        });
+        addFlowersAlong(dropX, dropX + dropW, dropY, randInt(rng, 3, 5));
+        addHazard(dropX + dropW * 0.55, dropX + 48, dropX + dropW - 44, dropY, randInt(rng, 72, 98));
+
+        cursorX = dropX + dropW;
+        lastGroundY = dropY;
+      }
     } else if (chosen === 'floating_chain') {
-      // Sequence of 2..4 randomized floating islands with varied width, height, and gap
-      const count = randInt(rng, 2, 4);
+      const count = randInt(rng, 2, 5);
+      const curveMode = pick(rng, ['climb', 'wave', 'high_flat'] as const);
       let chainX = cursorX;
       let chainY = lastGroundY;
-      const firstGap = randInt(rng, 52, 86);
+      const firstGap = randInt(rng, 52, 88);
       const firstIslandX = chainX + firstGap;
       const highIslands: Platform[] = [];
 
       let chainEnemies = 0;
-      const maxChainEnemies = targetEnemyBoost >= 1 ? 2 : 1;
+      const maxChainEnemies = targetEnemyBoost >= 2 ? 3 : targetEnemyBoost >= 1 ? 2 : 1;
 
       for (let i = 0; i < count; i++) {
-        const rawDeltaY = i < 2 ? randInt(rng, -76, -32) : randInt(rng, -64, 36);
-        const gap = i === 0
-          ? firstGap
-          : rawDeltaY < -42
-            ? randInt(rng, 52, 88)
-            : randInt(rng, 58, 108);
-        const islY = Math.min(410, clampSurfaceY(chainY + rawDeltaY));
-        const wantIslandEnemy = i >= 1 && chainEnemies < maxChainEnemies && (i === 1 || rng() > 0.4);
-        const islW = wantIslandEnemy ? randInt(rng, 168, 224) : randInt(rng, 130, 210);
+        let rawDeltaY = 0;
+        if (curveMode === 'climb') {
+          rawDeltaY = i < 2 ? randInt(rng, -74, -30) : randInt(rng, -58, 34);
+        } else if (curveMode === 'wave') {
+          rawDeltaY = i % 2 === 0 ? randInt(rng, -68, -28) : randInt(rng, 18, 52);
+        } else {
+          rawDeltaY = i === 0 ? randInt(rng, -72, -38) : randInt(rng, -24, 24);
+        }
+        const gap =
+          i === 0
+            ? firstGap
+            : rawDeltaY < -40
+              ? randInt(rng, 52, 88)
+              : randInt(rng, 56, 112);
+        const islY = Math.min(416, clampSurfaceY(chainY + rawDeltaY));
+        const wantIslandEnemy = i >= 1 && chainEnemies < maxChainEnemies && rng() > 0.35;
+        const islW = wantIslandEnemy ? randInt(rng, 168, 232) : randInt(rng, 115, 210);
         const islX = chainX + gap;
 
         const islPlat: Platform = {
@@ -633,13 +1014,13 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         mainPath.push(islPlat);
         highIslands.push(islPlat);
 
-        if (wantIslandEnemy && addPlatformHazard(islPlat, randInt(rng, 54, 76))) {
+        if (wantIslandEnemy && addPlatformHazard(islPlat, randInt(rng, 54, 80))) {
           chainEnemies++;
         }
 
         addCollectible(
-          islX + islW * 0.5,
-          islY - 40,
+          islX + islW * randRange(rng, 0.35, 0.65),
+          islY - randInt(rng, 36, 48),
           i === count - 1 ? 'rune' : 'crystal',
         );
 
@@ -647,20 +1028,23 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         chainY = islY;
       }
 
-      // Lower safety meadow only beneath islands high enough (>= 152px above safety ground) so standing never clips
-      const safetyY = clampSurfaceY(GROUND_Y + 22);
-      const clearIslands = highIslands.filter((isl) => isl.y + isl.h <= safetyY - 118);
+      // Optional lower safety meadow beneath high islands
+      const safetyY = clampSurfaceY(GROUND_Y + randInt(rng, 14, 24));
+      const clearIslands = highIslands.filter((isl) => isl.y + isl.h <= safetyY - 122);
       const safetyStart = clearIslands.length > 0 ? clearIslands[0].x : firstIslandX + 180;
-      const safetyEnd = clearIslands.length > 0 ? clearIslands[clearIslands.length - 1].x + clearIslands[clearIslands.length - 1].w : chainX;
-      const safetyW = Math.min(540, Math.max(0, safetyEnd - safetyStart));
+      const safetyEnd =
+        clearIslands.length > 0
+          ? clearIslands[clearIslands.length - 1].x + clearIslands[clearIslands.length - 1].w
+          : chainX;
+      const safetyW = Math.min(560, Math.max(0, safetyEnd - safetyStart));
       const safetyX = safetyStart;
       const anyLowOverlap = highIslands.some(
         (isl) =>
           isl.x + isl.w > safetyX &&
           isl.x < safetyX + safetyW &&
-          isl.y + isl.h > safetyY - 118,
+          isl.y + isl.h > safetyY - 122,
       );
-      if (clearIslands.length >= 1 && !anyLowOverlap && safetyW >= 320 && safetyY <= MAX_SURFACE_Y) {
+      if (clearIslands.length >= 1 && !anyLowOverlap && safetyW >= 320 && rng() > 0.2) {
         platforms.push({
           id: `g_safe_${platIdx++}`,
           x: safetyX,
@@ -671,7 +1055,7 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         });
 
         const escapeStairW = randInt(rng, 104, 142);
-        const escapeStairH = randInt(rng, 48, 72);
+        const escapeStairH = randInt(rng, 50, 74);
         const escapeStairX = safetyX + safetyW - escapeStairW - randInt(rng, 18, 45);
         platforms.push({
           id: `st_${platIdx++}`,
@@ -685,19 +1069,18 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         });
 
         props.push({
-          x: safetyX + randInt(rng, 80, Math.max(100, escapeStairX - safetyX - 40)),
+          x: safetyX + randInt(rng, 75, Math.max(95, escapeStairX - safetyX - 40)),
           y: safetyY,
           kind: pick(rng, propPool),
           scale: 0.92,
         });
-        addFlowersAlong(safetyX, safetyX + safetyW, safetyY, 4);
-
+        addFlowersAlong(safetyX, safetyX + safetyW, safetyY, randInt(rng, 3, 5));
         addHazard(
           safetyX + safetyW * 0.42,
           safetyX + 42,
           escapeStairX - 24,
           safetyY,
-          randInt(rng, 78, 98),
+          randInt(rng, 76, 100),
           'sentinel',
         );
       }
@@ -705,10 +1088,9 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       cursorX = chainX;
       lastGroundY = chainY;
     } else if (chosen === 'crouch_arch') {
-      // Ground span with low ancient arch (exact 98px clearance: crouch 86px passes, standing 114px blocked)
-      const gap = randInt(rng, 58, 106);
-      const surfY = clampSurfaceY(Math.max(372, lastGroundY + randInt(rng, -50, 35)));
-      const segW = randInt(rng, 580, 780);
+      const gap = randInt(rng, 56, 108);
+      const surfY = clampSurfaceY(Math.max(368, lastGroundY + randInt(rng, -52, 38)));
+      const segW = randInt(rng, 560, 790);
       const segX = cursorX + gap;
 
       const groundSeg: Platform = {
@@ -721,17 +1103,17 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       };
       platforms.push(groundSeg);
       mainPath.push(groundSeg);
+      maybeAddCheckpoint(segX + 46, surfY, segX + 36);
 
-      if (segX >= nextCheckpointTarget && cpIdx <= 3) {
-        const cpX = segX + 46;
-        checkpoints.push({ id: `cp${cpIdx++}`, x: cpX, y: surfY, activated: false });
-        props.push({ x: cpX, y: surfY, kind: 'rune_pillar', scale: 1 });
-        nextCheckpointTarget = segX + randInt(rng, 1250, 1500);
-      }
+      const archPlacement = pick(rng, ['early', 'center', 'late'] as const);
+      const archW = randInt(rng, 140, 210);
+      const archX =
+        archPlacement === 'early'
+          ? segX + randInt(rng, 145, 195)
+          : archPlacement === 'late'
+            ? segX + segW - archW - randInt(rng, 175, 225)
+            : segX + Math.round((segW - archW) * randRange(rng, 0.4, 0.56));
 
-      // Ancient crouch arch: bottom at surfY - 104 (clears all crouch frames 73-92px; blocks standing 118px cleanly)
-      const archW = randInt(rng, 145, 200);
-      const archX = segX + randInt(rng, 185, Math.max(205, segW - archW - 220));
       platforms.push({
         id: `arch_${platIdx++}`,
         x: archX,
@@ -743,25 +1125,30 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       });
       archZones.push({ x1: archX, x2: archX + archW });
 
-      // Staircase before arch so player can crouch underneath OR climb over the arch
-      const preW = randInt(rng, 120, 152);
-      const preX = Math.max(segX + 24, archX - preW - randInt(rng, 22, 44));
-      const sH = randInt(rng, 74, 84);
-      platforms.push({
-        id: `st_${platIdx++}`,
-        x: preX,
-        y: surfY - sH,
-        w: preW,
-        h: sH,
-        kind: 'stairs',
-        oneWay: true,
-        stairDir: 'up',
-      });
+      // Optional bypass stair
+      if (rng() > 0.22) {
+        const preW = randInt(rng, 114, 146);
+        const preX = Math.max(segX + 18, archX - preW - randInt(rng, 18, 42));
+        const sH = randInt(rng, 72, 84);
+        platforms.push({
+          id: `st_${platIdx++}`,
+          x: preX,
+          y: surfY - sH,
+          w: preW,
+          h: sH,
+          kind: 'stairs',
+          oneWay: true,
+          stairDir: 'up',
+        });
+      }
 
-      // Post floating platform strictly above standing character height (bottom <= surfY - 120)
-      const postW = randInt(rng, 160, 215);
-      const postX = archX + archW + randInt(rng, 28, 54);
-      const postY = surfY - randInt(rng, 150, 162);
+      // Upper floating perch either over or past the arch
+      const postW = randInt(rng, 155, 220);
+      const postX =
+        archPlacement === 'late'
+          ? Math.max(segX + 30, archX - postW - randInt(rng, 18, 44))
+          : archX + archW + randInt(rng, 22, 54);
+      const postY = surfY - randInt(rng, 148, 164);
       const postPlat: Platform = {
         id: `fl_${platIdx++}`,
         x: postX,
@@ -772,40 +1159,36 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         oneWay: true,
       };
       platforms.push(postPlat);
-      if (rng() > 0.32) {
-        addPlatformHazard(postPlat, randInt(rng, 56, 76), 'sentinel');
+      if (rng() > 0.3) {
+        addPlatformHazard(postPlat, randInt(rng, 58, 82), rng() > 0.5 ? 'sentinel' : 'wisp');
       }
 
-      addCollectible(archX + archW * 0.32, surfY - 34, 'crystal');
-      addCollectible(archX + archW * 0.68, surfY - 34, 'crystal');
+      addCollectible(archX + archW * 0.3, surfY - 34, 'crystal');
+      addCollectible(archX + archW * 0.7, surfY - 34, 'crystal');
       addCollectible(postX + postW * 0.5, postY - 38, 'rune');
 
       props.push({
-        x: Math.min(segX + segW - 65, postX + postW + 30),
+        x: Math.min(segX + segW - 60, Math.max(segX + 60, archPlacement === 'late' ? segX + 95 : segX + segW - 85)),
         y: surfY,
-        kind: pick(rng, ['willow_tree', 'stone_statue']),
-        scale: 0.92,
+        kind: pick(rng, propPool),
+        scale: Number(randRange(rng, 0.85, 1.04).toFixed(2)),
       });
-      addFlowersAlong(segX, segX + segW, surfY, 5);
+      addFlowersAlong(segX, segX + segW, surfY, randInt(rng, 3, 6));
 
-      const postSpan = segX + segW - (archX + archW + 32);
-      if (postSpan >= 120) {
-        addHazard(
-          archX + archW + postSpan * 0.55,
-          archX + archW + 32,
-          segX + segW - 40,
-          surfY,
-          randInt(rng, 72, 94),
-        );
+      const rightSpan = segX + segW - (archX + archW + 32);
+      const leftSpan = archX - 32 - (segX + 40);
+      if (rightSpan >= 120) {
+        addHazard(archX + archW + rightSpan * 0.5, archX + archW + 30, segX + segW - 36, surfY, randInt(rng, 70, 96));
+      } else if (leftSpan >= 120) {
+        addHazard(segX + 40 + leftSpan * 0.5, segX + 40, archX - 30, surfY, randInt(rng, 70, 94));
       }
 
       cursorX = segX + segW;
       lastGroundY = surfY;
-    } else {
-      // 'twin_tiers': Split elevated bridge + lower floor linked by stairs & floating step
-      const gap = randInt(rng, 58, 105);
-      const surfY = clampSurfaceY(Math.max(380, lastGroundY + randInt(rng, -45, 35)));
-      const segW = randInt(rng, 500, 680);
+    } else if (chosen === 'twin_tiers') {
+      const gap = randInt(rng, 56, 108);
+      const surfY = clampSurfaceY(Math.max(376, lastGroundY + randInt(rng, -48, 36)));
+      const segW = randInt(rng, 490, 700);
       const segX = cursorX + gap;
 
       const groundSeg: Platform = {
@@ -818,20 +1201,20 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       };
       platforms.push(groundSeg);
       mainPath.push(groundSeg);
+      maybeAddCheckpoint(segX + 46, surfY, segX + 36);
 
-      if (segX >= nextCheckpointTarget && cpIdx <= 3) {
-        const cpX = segX + 46;
-        checkpoints.push({ id: `cp${cpIdx++}`, x: cpX, y: surfY, activated: false });
-        props.push({ x: cpX, y: surfY, kind: 'rune_pillar', scale: 1 });
-        nextCheckpointTarget = segX + randInt(rng, 1250, 1500);
-      }
-
-      // Mid floating deck strictly above standing head height (bottom <= surfY - 118), reached via tall stairs
-      const stairW = randInt(rng, 116, 158);
+      const deckLeft = rng() > 0.45;
+      const stairW = randInt(rng, 114, 158);
       const stairH = randInt(rng, 68, 82);
-      const deckW = randInt(rng, 165, 235);
-      const deckY = clampSurfaceY(Math.min(surfY - 150, surfY - stairH - randInt(rng, 64, 76)));
-      const deckX = segX + randInt(rng, 65, 130);
+      const deckW = randInt(rng, 165, 240);
+      const deckY = clampSurfaceY(Math.min(surfY - 148, surfY - stairH - randInt(rng, 62, 76)));
+      const deckX = deckLeft
+        ? segX + randInt(rng, 55, 130)
+        : segX + segW - deckW - randInt(rng, 55, 125);
+      const stairX = deckLeft
+        ? deckX + deckW + randInt(rng, 14, 42)
+        : Math.max(segX + 36, deckX - stairW - randInt(rng, 14, 42));
+
       const deckPlat: Platform = {
         id: `fl_${platIdx++}`,
         x: deckX,
@@ -842,11 +1225,10 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         oneWay: true,
       };
       platforms.push(deckPlat);
-      if (rng() > 0.28 || platformEnemyCount < 2) {
-        addPlatformHazard(deckPlat, randInt(rng, 58, 80), 'wisp');
+      if (rng() > 0.25 || platformEnemyCount < 2) {
+        addPlatformHazard(deckPlat, randInt(rng, 58, 84), 'wisp');
       }
 
-      const stairX = deckX + deckW + randInt(rng, 14, 44);
       platforms.push({
         id: `st_${platIdx++}`,
         x: stairX,
@@ -855,99 +1237,698 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
         h: stairH,
         kind: 'stairs',
         oneWay: true,
-        stairDir: rng() > 0.5 ? 'down' : 'up',
+        stairDir: deckLeft ? 'down' : 'up',
       });
 
       addCollectible(deckX + deckW * 0.5, deckY - 38, 'rune');
       addCollectible(stairX + stairW * 0.5, surfY - stairH - 26, 'crystal');
       props.push({
-        x: deckX + deckW * 0.5,
+        x: deckX + deckW * randRange(rng, 0.3, 0.7),
         y: deckY,
-        kind: pick(rng, ['ring_monolith', 'tilted_tablet']),
+        kind: pick(rng, ruinProps),
         scale: 0.78,
       });
       props.push({
-        x: segX + segW - randInt(rng, 65, 115),
+        x: deckLeft ? segX + segW - randInt(rng, 65, 110) : segX + randInt(rng, 65, 110),
         y: surfY,
         kind: pick(rng, propPool),
-        scale: 1,
+        scale: Number(randRange(rng, 0.88, 1.06).toFixed(2)),
       });
-      addFlowersAlong(segX, segX + segW, surfY, 5);
+      addFlowersAlong(segX, segX + segW, surfY, randInt(rng, 3, 6));
 
-      addHazard(
-        segX + segW * 0.45,
-        segX + 50,
-        Math.max(segX + 180, stairX - 20),
-        surfY,
-        randInt(rng, 74, 96),
-      );
-      if (targetEnemyBoost >= 2 && segX + segW - (stairX + stairW + 25) >= 115) {
-        addHazard(
-          (stairX + stairW + segX + segW) * 0.5,
-          stairX + stairW + 20,
-          segX + segW - 35,
-          surfY,
-          randInt(rng, 82, 104),
-          'wisp',
-        );
+      const openL = Math.min(deckX, stairX) - (segX + 42);
+      const openR = segX + segW - (Math.max(deckX + deckW, stairX + stairW) + 24);
+      if (openL >= 115) {
+        addHazard(segX + 42 + openL * 0.5, segX + 42, Math.min(deckX, stairX) - 20, surfY, randInt(rng, 72, 96));
+      }
+      if (openR >= 115 && (openL < 115 || targetEnemyBoost >= 2)) {
+        const minR = Math.max(deckX + deckW, stairX + stairW) + 24;
+        addHazard(minR + openR * 0.5, minR, segX + segW - 36, surfY, randInt(rng, 76, 102), 'wisp');
       }
 
       cursorX = segX + segW;
       lastGroundY = surfY;
+    } else if (chosen === 'sunken_basin') {
+      // High entry cliff -> wide sunken basin valley with stepping pillars & enemies -> exit climb
+      const entryW = randInt(rng, 210, 290);
+      const entryY = clampSurfaceY(Math.min(410, lastGroundY + randInt(rng, -42, 10)));
+      const entryX = cursorX + randInt(rng, 52, 98);
+      const entrySeg: Platform = {
+        id: `g_${platIdx++}`,
+        x: entryX,
+        y: entryY,
+        w: entryW,
+        h: 220,
+        kind: 'ground',
+      };
+      platforms.push(entrySeg);
+      mainPath.push(entrySeg);
+
+      const basinY = clampSurfaceY(Math.min(MAX_SURFACE_Y, entryY + randInt(rng, 48, 76)));
+      const basinX = entryX + entryW + randInt(rng, 56, 98);
+      const basinW = randInt(rng, 500, 680);
+      const basinSeg: Platform = {
+        id: `g_${platIdx++}`,
+        x: basinX,
+        y: basinY,
+        w: basinW,
+        h: 170,
+        kind: 'ground',
+      };
+      platforms.push(basinSeg);
+      mainPath.push(basinSeg);
+      maybeAddCheckpoint(basinX + 54, basinY, basinX + 42);
+
+      // Stepping islands floating across upper basin for high road
+      const midIslW = randInt(rng, 145, 195);
+      const midIslX = basinX + Math.round((basinW - midIslW) * randRange(rng, 0.35, 0.55));
+      const midIslY = clampSurfaceY(basinY - randInt(rng, 146, 162));
+      const midIsl: Platform = {
+        id: `fl_${platIdx++}`,
+        x: midIslX,
+        y: midIslY,
+        w: midIslW,
+        h: 30,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(midIsl);
+      if (rng() > 0.35) {
+        addPlatformHazard(midIsl, randInt(rng, 58, 80), 'wisp');
+      }
+
+      // Exit staircase climbing back out on the right side of the basin
+      const exitStairW = randInt(rng, 110, 150);
+      const exitStairH = randInt(rng, 68, 82);
+      const exitStairX = basinX + basinW - exitStairW - randInt(rng, 24, 55);
+      const exitStair: Platform = {
+        id: `st_${platIdx++}`,
+        x: exitStairX,
+        y: basinY - exitStairH,
+        w: exitStairW,
+        h: exitStairH,
+        kind: 'stairs',
+        oneWay: true,
+        stairDir: 'up',
+      };
+      platforms.push(exitStair);
+      mainPath.push(exitStair);
+
+      addCollectible(midIslX + midIslW * 0.5, midIslY - 38, 'rune');
+      addCollectibleArc(basinX + 75, exitStairX - 45, basinY - 36, 2, 18);
+      props.push({
+        x: entryX + randInt(rng, 55, entryW - 55),
+        y: entryY,
+        kind: pick(rng, propPool),
+        scale: 0.9,
+      });
+      props.push({
+        x: basinX + randInt(rng, 90, Math.max(120, exitStairX - basinX - 60)),
+        y: basinY,
+        kind: pick(rng, ['willow_tree', 'stone_statue', 'ring_monolith']),
+        scale: 1.04,
+      });
+      addFlowersAlong(basinX, basinX + basinW, basinY, randInt(rng, 4, 7));
+
+      addHazard(
+        basinX + (exitStairX - basinX) * 0.45,
+        basinX + 44,
+        exitStairX - 24,
+        basinY,
+        randInt(rng, 72, 98),
+        'sentinel',
+      );
+
+      cursorX = basinX + basinW;
+      lastGroundY = Math.max(368, exitStair.y + 12);
+    } else if (chosen === 'sky_bridge') {
+      // Dual-route chasm: upper sky bridge of 3 floating spans + lower hazardous floor
+      const startBridgeX = cursorX + randInt(rng, 54, 88);
+      const bridgeYBase = clampSurfaceY(Math.min(350, lastGroundY - randInt(rng, 48, 76)));
+      const bridgeCount = randInt(rng, 3, 4);
+      let bx = cursorX;
+      let by = lastGroundY;
+      const skySpans: Platform[] = [];
+
+      for (let i = 0; i < bridgeCount; i++) {
+        const gap = i === 0 ? startBridgeX - cursorX : randInt(rng, 56, 98);
+        const targetY = i === 0 ? bridgeYBase : clampSurfaceY(by + randInt(rng, -42, 34));
+        const bw = randInt(rng, 145, 210);
+        const px = bx + gap;
+        const p: Platform = {
+          id: `fl_${platIdx++}`,
+          x: px,
+          y: targetY,
+          w: bw,
+          h: 32,
+          kind: 'floating',
+          oneWay: true,
+        };
+        platforms.push(p);
+        mainPath.push(p);
+        skySpans.push(p);
+
+        if (i === 1 || (i === 2 && rng() > 0.4)) {
+          addPlatformHazard(p, randInt(rng, 56, 80), 'wisp');
+        }
+        addCollectible(px + bw * 0.5, targetY - 38, i === Math.floor(bridgeCount / 2) ? 'rune' : 'crystal');
+        bx = px + bw;
+        by = targetY;
+      }
+
+      // Lower ruin floor beneath bridge for alternative combat route
+      const lowFloorY = clampSurfaceY(GROUND_Y + randInt(rng, 4, 22));
+      const lowFloorX = skySpans[0].x + 20;
+      const lowFloorW = Math.min(620, Math.max(320, bx - lowFloorX - 20));
+      const clearUnder = skySpans.every(
+        (sp) => sp.x + sp.w <= lowFloorX || sp.x >= lowFloorX + lowFloorW || sp.y + sp.h <= lowFloorY - 122,
+      );
+      if (clearUnder && lowFloorW >= 320) {
+        platforms.push({
+          id: `g_${platIdx++}`,
+          x: lowFloorX,
+          y: lowFloorY,
+          w: lowFloorW,
+          h: 160,
+          kind: 'ground',
+        });
+        const escW = randInt(rng, 108, 140);
+        const escH = randInt(rng, 56, 76);
+        const escX = lowFloorX + lowFloorW - escW - 22;
+        platforms.push({
+          id: `st_${platIdx++}`,
+          x: escX,
+          y: lowFloorY - escH,
+          w: escW,
+          h: escH,
+          kind: 'stairs',
+          oneWay: true,
+          stairDir: 'up',
+        });
+        addCollectible(lowFloorX + lowFloorW * 0.45, lowFloorY - 38, 'rune');
+        props.push({
+          x: lowFloorX + randInt(rng, 70, 140),
+          y: lowFloorY,
+          kind: pick(rng, ruinProps),
+          scale: 0.94,
+        });
+        addFlowersAlong(lowFloorX, lowFloorX + lowFloorW, lowFloorY, 4);
+        addHazard(lowFloorX + lowFloorW * 0.4, lowFloorX + 40, escX - 20, lowFloorY, randInt(rng, 76, 104), 'sentinel');
+      }
+
+      cursorX = bx;
+      lastGroundY = by;
+    } else if (chosen === 'ruin_colonnade') {
+      // 3-4 tall stone colonnade pillars/narrow islands with varied heights & hazards
+      const colCount = randInt(rng, 3, 4);
+      let cx = cursorX;
+      let cy = lastGroundY;
+
+      for (let i = 0; i < colCount; i++) {
+        const deltaY = randInt(rng, -54, 48);
+        const gap = deltaY < -35 ? randInt(rng, 54, 86) : randInt(rng, 60, 112);
+        const colY = clampSurfaceY(Math.max(296, Math.min(460, cy + deltaY)));
+        const colW = i === 1 || i === 2 ? randInt(rng, 185, 255) : randInt(rng, 140, 200);
+        const colX = cx + gap;
+
+        const colPlat: Platform = {
+          id: `g_${platIdx++}`,
+          x: colX,
+          y: colY,
+          w: colW,
+          h: 240,
+          kind: 'ground',
+        };
+        platforms.push(colPlat);
+        mainPath.push(colPlat);
+
+        if (i === 1) {
+          maybeAddCheckpoint(colX + 42, colY, colX + 34);
+        }
+
+        if (colW >= 180 && (i % 2 === 1 || rng() > 0.45)) {
+          addHazard(colX + colW * 0.5, colX + 32, colX + colW - 32, colY, randInt(rng, 66, 94));
+        }
+
+        if (rng() > 0.3) {
+          props.push({
+            x: colX + randInt(rng, 44, colW - 44),
+            y: colY,
+            kind: pick(rng, ruinProps),
+            scale: Number(randRange(rng, 0.78, 0.98).toFixed(2)),
+          });
+        }
+        addCollectible(colX + colW * 0.5, colY - 40, i === colCount - 1 ? 'rune' : 'crystal');
+        addFlowersAlong(colX, colX + colW, colY, randInt(rng, 2, 4));
+
+        cx = colX + colW;
+        cy = colY;
+      }
+
+      cursorX = cx;
+      lastGroundY = cy;
+    } else if (chosen === 'zigzag_ascent') {
+      // Dramatic vertical switchback climb & descent
+      const baseW = randInt(rng, 280, 380);
+      const baseY = clampSurfaceY(Math.max(410, lastGroundY + randInt(rng, -15, 28)));
+      const baseX = cursorX + randInt(rng, 54, 102);
+
+      const baseSeg: Platform = {
+        id: `g_${platIdx++}`,
+        x: baseX,
+        y: baseY,
+        w: baseW,
+        h: 190,
+        kind: 'ground',
+      };
+      platforms.push(baseSeg);
+      mainPath.push(baseSeg);
+
+      const sW = randInt(rng, 108, 144);
+      const sH = randInt(rng, 66, 80);
+      const sX = baseX + randInt(rng, 60, Math.max(75, baseW - sW - 30));
+      const stair: Platform = {
+        id: `st_${platIdx++}`,
+        x: sX,
+        y: baseY - sH,
+        w: sW,
+        h: sH,
+        kind: 'stairs',
+        oneWay: true,
+        stairDir: 'up',
+      };
+      platforms.push(stair);
+      mainPath.push(stair);
+
+      const midY = clampSurfaceY(stair.y - randInt(rng, 62, 78));
+      const midW = randInt(rng, 165, 220);
+      const midX = sX + sW + randInt(rng, 16, 52);
+      const midPlat: Platform = {
+        id: `fl_${platIdx++}`,
+        x: midX,
+        y: midY,
+        w: midW,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(midPlat);
+      mainPath.push(midPlat);
+      addPlatformHazard(midPlat, randInt(rng, 56, 78), 'wisp');
+
+      const highY = clampSurfaceY(midY - randInt(rng, 58, 76));
+      const highW = randInt(rng, 160, 215);
+      const highX = midX + midW + randInt(rng, 44, 78);
+      const highPlat: Platform = {
+        id: `fl_${platIdx++}`,
+        x: highX,
+        y: highY,
+        w: highW,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(highPlat);
+      mainPath.push(highPlat);
+
+      addCollectible(midX + midW * 0.5, midY - 38, 'crystal');
+      addCollectible(highX + highW * 0.5, highY - 42, 'rune');
+      props.push({
+        x: baseX + randInt(rng, 45, Math.max(60, sX - 24)),
+        y: baseY,
+        kind: pick(rng, propPool),
+        scale: 0.94,
+      });
+      addFlowersAlong(baseX, baseX + baseW, baseY, 3);
+
+      cursorX = highX + highW;
+      lastGroundY = highY;
+    } else if (chosen === 'double_arch_gauntlet') {
+      // Twin spaced crouch arches on a single atmospheric ruin corridor
+      const gap = randInt(rng, 56, 102);
+      const surfY = clampSurfaceY(Math.max(372, lastGroundY + randInt(rng, -42, 34)));
+      const segW = randInt(rng, 680, 860);
+      const segX = cursorX + gap;
+
+      const groundSeg: Platform = {
+        id: `g_${platIdx++}`,
+        x: segX,
+        y: surfY,
+        w: segW,
+        h: 190,
+        kind: 'ground',
+      };
+      platforms.push(groundSeg);
+      mainPath.push(groundSeg);
+      maybeAddCheckpoint(segX + 46, surfY, segX + 36);
+
+      const arch1W = randInt(rng, 125, 165);
+      const arch1X = segX + randInt(rng, 115, 165);
+      const arch2W = randInt(rng, 125, 165);
+      const arch2X = segX + segW - arch2W - randInt(rng, 110, 170);
+
+      platforms.push({
+        id: `arch_${platIdx++}`,
+        x: arch1X,
+        y: surfY - 158,
+        w: arch1W,
+        h: 54,
+        kind: 'arch_ceiling',
+        oneWay: false,
+      });
+      archZones.push({ x1: arch1X, x2: arch1X + arch1W });
+
+      platforms.push({
+        id: `arch_${platIdx++}`,
+        x: arch2X,
+        y: surfY - 158,
+        w: arch2W,
+        h: 54,
+        kind: 'arch_ceiling',
+        oneWay: false,
+      });
+      archZones.push({ x1: arch2X, x2: arch2X + arch2W });
+
+      // Elevated balcony floating between the two arches
+      const midSpan = arch2X - (arch1X + arch1W);
+      if (midSpan >= 170) {
+        const balW = Math.min(200, midSpan - 36);
+        const balX = arch1X + arch1W + Math.round((midSpan - balW) * 0.5);
+        const balY = clampSurfaceY(surfY - randInt(rng, 148, 162));
+        const balPlat: Platform = {
+          id: `fl_${platIdx++}`,
+          x: balX,
+          y: balY,
+          w: balW,
+          h: 30,
+          kind: 'floating',
+          oneWay: true,
+        };
+        platforms.push(balPlat);
+        addCollectible(balX + balW * 0.5, balY - 38, 'rune');
+        if (rng() > 0.35) {
+          addPlatformHazard(balPlat, randInt(rng, 58, 78), 'wisp');
+        }
+        addHazard(
+          arch1X + arch1W + midSpan * 0.5,
+          arch1X + arch1W + 26,
+          arch2X - 26,
+          surfY,
+          randInt(rng, 72, 96),
+          'sentinel',
+        );
+      }
+
+      addCollectible(arch1X + arch1W * 0.5, surfY - 34, 'crystal');
+      addCollectible(arch2X + arch2W * 0.5, surfY - 34, 'crystal');
+      props.push({
+        x: segX + randInt(rng, 50, 90),
+        y: surfY,
+        kind: pick(rng, ruinProps),
+        scale: 0.9,
+      });
+      props.push({
+        x: segX + segW - randInt(rng, 50, 88),
+        y: surfY,
+        kind: pick(rng, ['willow_tree', 'stone_statue']),
+        scale: 0.96,
+      });
+      addFlowersAlong(segX, segX + segW, surfY, 6);
+
+      cursorX = segX + segW;
+      lastGroundY = surfY;
+    } else if (chosen === 'split_courtyard') {
+      // Wide courtyard with two flanking elevated balconies + center shrine
+      const gap = randInt(rng, 56, 105);
+      const surfY = clampSurfaceY(Math.max(380, lastGroundY + randInt(rng, -42, 34)));
+      const segW = randInt(rng, 590, 770);
+      const segX = cursorX + gap;
+
+      const groundSeg: Platform = {
+        id: `g_${platIdx++}`,
+        x: segX,
+        y: surfY,
+        w: segW,
+        h: 190,
+        kind: 'ground',
+      };
+      platforms.push(groundSeg);
+      mainPath.push(groundSeg);
+      maybeAddCheckpoint(segX + 46, surfY, segX + 36);
+
+      const leftBalW = randInt(rng, 145, 195);
+      const leftBalX = segX + randInt(rng, 45, 90);
+      const leftBalY = clampSurfaceY(surfY - randInt(rng, 146, 160));
+      const leftBal: Platform = {
+        id: `fl_${platIdx++}`,
+        x: leftBalX,
+        y: leftBalY,
+        w: leftBalW,
+        h: 30,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(leftBal);
+
+      const rightBalW = randInt(rng, 145, 200);
+      const rightBalX = segX + segW - rightBalW - randInt(rng, 45, 90);
+      const rightBalY = clampSurfaceY(surfY - randInt(rng, 146, 164));
+      const rightBal: Platform = {
+        id: `fl_${platIdx++}`,
+        x: rightBalX,
+        y: rightBalY,
+        w: rightBalW,
+        h: 30,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(rightBal);
+
+      // Center stair leading up toward whichever balcony is lower/closer
+      const cStairW = randInt(rng, 114, 144);
+      const cStairH = randInt(rng, 68, 82);
+      const cStairX = segX + Math.round((segW - cStairW) * 0.5) + randInt(rng, -30, 30);
+      platforms.push({
+        id: `st_${platIdx++}`,
+        x: cStairX,
+        y: surfY - cStairH,
+        w: cStairW,
+        h: cStairH,
+        kind: 'stairs',
+        oneWay: true,
+        stairDir: rng() > 0.5 ? 'up' : 'down',
+      });
+
+      if (rng() > 0.35) addPlatformHazard(leftBal, randInt(rng, 56, 78), 'wisp');
+      if (rng() > 0.35) addPlatformHazard(rightBal, randInt(rng, 56, 78), 'sentinel');
+
+      addCollectible(leftBalX + leftBalW * 0.5, leftBalY - 38, 'crystal');
+      addCollectible(rightBalX + rightBalW * 0.5, rightBalY - 38, 'rune');
+      props.push({
+        x: cStairX + cStairW * 0.5,
+        y: surfY,
+        kind: pick(rng, ['willow_tree', 'stone_statue', 'ring_monolith']),
+        scale: 1.02,
+      });
+      addFlowersAlong(segX, segX + segW, surfY, 6);
+
+      if (cStairX - (segX + 40) >= 115) {
+        addHazard(segX + 40 + (cStairX - segX - 40) * 0.5, segX + 40, cStairX - 18, surfY, randInt(rng, 70, 94));
+      }
+      if (segX + segW - (cStairX + cStairW + 24) >= 115) {
+        const rx1 = cStairX + cStairW + 22;
+        addHazard((rx1 + segX + segW - 36) * 0.5, rx1, segX + segW - 36, surfY, randInt(rng, 74, 98), 'sentinel');
+      }
+
+      cursorX = segX + segW;
+      lastGroundY = surfY;
+    } else {
+      // 'cascading_falls': 3 descending terraces with varied widths & heights
+      const tierCount = 3;
+      let tx = cursorX;
+      let ty = Math.min(365, lastGroundY);
+      for (let t = 0; t < tierCount; t++) {
+        const gap = randInt(rng, 56, 102);
+        const drop = t === 0 ? randInt(rng, -24, 24) : randInt(rng, 26, 48);
+        ty = clampSurfaceY(ty + drop);
+        const tw = randInt(rng, 220, 320);
+        const tX = tx + gap;
+        const tierPlat: Platform = {
+          id: `g_${platIdx++}`,
+          x: tX,
+          y: ty,
+          w: tw,
+          h: 220,
+          kind: 'ground',
+        };
+        platforms.push(tierPlat);
+        mainPath.push(tierPlat);
+
+        if (t === 1) {
+          maybeAddCheckpoint(tX + 44, ty, tX + 34);
+        }
+        if (t >= 1 && tw >= 225 && rng() > 0.25) {
+          addHazard(tX + tw * 0.52, tX + 38, tX + tw - 38, ty, randInt(rng, 68, 95));
+        }
+        addCollectible(tX + tw * 0.5, ty - 38, t === 2 ? 'rune' : 'crystal');
+        props.push({
+          x: tX + randInt(rng, 45, tw - 45),
+          y: ty,
+          kind: pick(rng, propPool),
+          scale: Number(randRange(rng, 0.8, 1.0).toFixed(2)),
+        });
+        addFlowersAlong(tX, tX + tw, ty, randInt(rng, 2, 4));
+
+        tx = tX + tw;
+      }
+
+      cursorX = tx;
+      lastGroundY = ty;
     }
   }
 
   // =========================================================================
-  // 3. FINAL RANDOMIZED ASCENT & SANCTUARY FINISH PORTAL
+  // 3. VARIED SANCTUARY FINISH APPROACH (4 distinct ending sequences)
   // =========================================================================
-  const endStepCount = randInt(rng, 2, 3);
+  const endCandidates = ALL_END_STYLES.filter((e) => !history.prevEndStyles.has(e));
+  const endStyle = pick(rng, endCandidates.length > 0 ? endCandidates : ALL_END_STYLES);
+
   let endX = cursorX;
   let endY = lastGroundY;
+  let sanctuaryY = GROUND_Y - 60;
 
-  for (let s = 0; s < endStepCount; s++) {
-    const lift = randInt(rng, 44, 72);
-    const gap = lift > 45 ? randInt(rng, 54, 88) : randInt(rng, 58, 96);
-    endY = clampSurfaceY(endY - lift);
-    const stepW = randInt(rng, 145, 190);
-    const stepX = endX + gap;
-
-    const stepPlat: Platform = {
-      id: `f_end_${platIdx++}`,
-      x: stepX,
-      y: endY,
-      w: stepW,
-      h: 34,
-      kind: 'floating',
-      oneWay: true,
+  if (endStyle === 'sky_steps') {
+    const endStepCount = randInt(rng, 2, 4);
+    for (let s = 0; s < endStepCount; s++) {
+      const lift = randInt(rng, 42, 70);
+      const gap = lift > 45 ? randInt(rng, 54, 86) : randInt(rng, 58, 96);
+      endY = clampSurfaceY(endY - lift);
+      const stepW = randInt(rng, 140, 190);
+      const stepX = endX + gap;
+      const stepPlat: Platform = {
+        id: `f_end_${platIdx++}`,
+        x: stepX,
+        y: endY,
+        w: stepW,
+        h: 34,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(stepPlat);
+      mainPath.push(stepPlat);
+      addCollectible(stepX + stepW * 0.5, endY - 40, s === endStepCount - 1 ? 'rune' : 'crystal');
+      endX = stepX + stepW;
+    }
+    sanctuaryY = clampSurfaceY(Math.max(245, Math.min(385, endY + randInt(rng, -36, 36))));
+  } else if (endStyle === 'grand_stair') {
+    const appY = clampSurfaceY(Math.max(372, lastGroundY + randInt(rng, -30, 30)));
+    const appX = endX + randInt(rng, 56, 98);
+    const appW = randInt(rng, 260, 340);
+    const appPlat: Platform = {
+      id: `g_end_${platIdx++}`,
+      x: appX,
+      y: appY,
+      w: appW,
+      h: 210,
+      kind: 'ground',
     };
-    platforms.push(stepPlat);
-    mainPath.push(stepPlat);
+    platforms.push(appPlat);
+    mainPath.push(appPlat);
 
-    addCollectible(stepX + stepW * 0.5, endY - 40, s === endStepCount - 1 ? 'rune' : 'crystal');
-    endX = stepX + stepW;
+    const gStairW = randInt(rng, 130, 165);
+    const gStairH = randInt(rng, 68, 82);
+    const gStairX = appX + appW - gStairW + randInt(rng, 8, 30);
+    const gStair: Platform = {
+      id: `st_end_${platIdx++}`,
+      x: gStairX,
+      y: appY - gStairH,
+      w: gStairW,
+      h: gStairH,
+      kind: 'stairs',
+      oneWay: true,
+      stairDir: 'up',
+    };
+    platforms.push(gStair);
+    mainPath.push(gStair);
+    addCollectible(gStairX + gStairW * 0.5, gStair.y - 30, 'rune');
+    endX = gStairX + gStairW;
+    sanctuaryY = clampSurfaceY(gStair.y - randInt(rng, 12, 42));
+  } else if (endStyle === 'descending_sanctuary') {
+    const stepCount = randInt(rng, 2, 3);
+    for (let s = 0; s < stepCount; s++) {
+      const drop = randInt(rng, 28, 52);
+      const gap = randInt(rng, 58, 100);
+      endY = clampSurfaceY(Math.min(440, endY + drop));
+      const stepW = randInt(rng, 145, 195);
+      const stepX = endX + gap;
+      const stepPlat: Platform = {
+        id: `f_end_${platIdx++}`,
+        x: stepX,
+        y: endY,
+        w: stepW,
+        h: 34,
+        kind: 'floating',
+        oneWay: true,
+      };
+      platforms.push(stepPlat);
+      mainPath.push(stepPlat);
+      addCollectible(stepX + stepW * 0.5, endY - 40, s === stepCount - 1 ? 'rune' : 'crystal');
+      endX = stepX + stepW;
+    }
+    sanctuaryY = clampSurfaceY(Math.min(450, endY + randInt(rng, 16, 48)));
+  } else {
+    // 'arch_threshold'
+    const thY = clampSurfaceY(Math.max(366, lastGroundY + randInt(rng, -40, 28)));
+    const thX = endX + randInt(rng, 58, 100);
+    const thW = randInt(rng, 320, 410);
+    const thPlat: Platform = {
+      id: `g_end_${platIdx++}`,
+      x: thX,
+      y: thY,
+      w: thW,
+      h: 210,
+      kind: 'ground',
+    };
+    platforms.push(thPlat);
+    mainPath.push(thPlat);
+    const aW = randInt(rng, 128, 160);
+    const aX = thX + Math.round((thW - aW) * 0.5);
+    platforms.push({
+      id: `arch_end_${platIdx++}`,
+      x: aX,
+      y: thY - 158,
+      w: aW,
+      h: 54,
+      kind: 'arch_ceiling',
+      oneWay: false,
+    });
+    archZones.push({ x1: aX, x2: aX + aW });
+    addCollectible(aX + aW * 0.5, thY - 34, 'rune');
+    addFlowersAlong(thX, thX + thW, thY, 4);
+    endX = thX + thW;
+    sanctuaryY = clampSurfaceY(thY - randInt(rng, 18, 52));
   }
 
-  const sanctuaryY = clampSurfaceY(Math.max(255, Math.min(395, endY + randInt(rng, -40, 40))));
-  const sanctuaryX = endX + randInt(rng, 58, 98);
-  const sanctuaryW = randInt(rng, 430, 500);
+  const sanctuaryX = endX + randInt(rng, 56, 98);
+  const sanctuaryW = randInt(rng, 420, 520);
   const sanctuaryPlat: Platform = {
     id: 'sanctuary',
     x: sanctuaryX,
     y: sanctuaryY,
     w: sanctuaryW,
-    h: 220,
+    h: 240,
     kind: 'sanctuary',
     oneWay: false,
   };
   platforms.push(sanctuaryPlat);
   mainPath.push(sanctuaryPlat);
 
-  const goalX = sanctuaryX + Math.round(sanctuaryW * 0.55);
+  const goalX = sanctuaryX + Math.round(sanctuaryW * randRange(rng, 0.5, 0.62));
   const goalY = sanctuaryY;
 
-  addCollectible(sanctuaryX + 95, sanctuaryY - 38, 'crystal');
+  addCollectible(sanctuaryX + randInt(rng, 70, 120), sanctuaryY - 38, 'crystal');
   props.push({ x: goalX, y: goalY, kind: 'sanctuary_altar', scale: 1.05 });
-  addFlowersAlong(sanctuaryX + 24, sanctuaryX + sanctuaryW - 24, goalY, 4);
+  addFlowersAlong(sanctuaryX + 24, sanctuaryX + sanctuaryW - 24, goalY, randInt(rng, 3, 6));
 
   // =========================================================================
   // 4. EXPLICIT REACHABILITY VALIDATION & AUTO-BRIDGE REPAIR PASS
@@ -971,14 +1952,15 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
       const minBridgeX = prev.x + prev.w + 8;
       const maxBridgeEnd = curr.x - 8;
       const availSpan = Math.max(0, maxBridgeEnd - minBridgeX);
-      const bridgeW = Math.min(104, Math.max(56, Math.floor(availSpan / stepsNeeded) - 10));
+      const bridgeW = Math.min(108, Math.max(56, Math.floor(availSpan / stepsNeeded) - 10));
 
       for (let b = 1; b <= stepsNeeded; b++) {
         const frac = b / (stepsNeeded + 1);
         const rawX = Math.round(prev.x + prev.w + gapX * frac - bridgeW * 0.5);
-        const bridgeX = availSpan >= bridgeW
-          ? Math.max(minBridgeX, Math.min(maxBridgeEnd - bridgeW, rawX))
-          : rawX;
+        const bridgeX =
+          availSpan >= bridgeW
+            ? Math.max(minBridgeX, Math.min(maxBridgeEnd - bridgeW, rawX))
+            : rawX;
         const bridgeY = clampSurfaceY(prevExitY - climb * frac);
         platforms.push({
           id: `bridge_${platIdx++}`,
@@ -993,16 +1975,16 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     }
   }
 
-  // Ensure every loop features enemies patrolling on top of elevated floating platforms
+  // Ensure every level features enemies patrolling on elevated floating platforms too
   if (platformEnemyCount < 2) {
     for (const plat of platforms) {
       if (platformEnemyCount >= 2) break;
-      if (plat.kind !== 'floating' || plat.x < SAFE_HAZARD_MIN_X || plat.w < 145) continue;
+      if (plat.kind !== 'floating' || plat.x < SAFE_HAZARD_MIN_X || plat.w < 140) continue;
       const alreadyOccupied = hazards.some(
-        (h) => Math.abs(h.y - (plat.y - 58)) <= 10 && h.x >= plat.x && h.x <= plat.x + plat.w,
+        (h) => Math.abs(h.y - (plat.y - 58)) <= 24 && h.x >= plat.x && h.x <= plat.x + plat.w,
       );
       if (!alreadyOccupied) {
-        addPlatformHazard(plat, randInt(rng, 58, 78));
+        addPlatformHazard(plat, randInt(rng, 58, 80));
       }
     }
   }
@@ -1051,6 +2033,25 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     });
   }
 
+  // Ensure every regular level features both thicker-HP guardians (iron_guardian & frost_knight)
+  const ensureHeavyEnemy = (targetKind: 'iron_guardian' | 'frost_knight') => {
+    if (cleanHazards.some((h) => h.kind === targetKind)) return;
+    const candidate = cleanHazards.find(
+      (h) => h.maxHp === 15 && h.maxX - h.minX >= 100,
+    ) ?? cleanHazards.find((h) => h.maxHp === 15);
+    if (!candidate) return;
+    const profile = getEnemyProfile(targetKind);
+    candidate.kind = targetKind;
+    candidate.hp = profile.hp;
+    candidate.maxHp = profile.hp;
+    candidate.radius = profile.radius;
+    candidate.vx = Math.sign(candidate.vx || 1) * Math.max(42, Math.round(Math.abs(candidate.vx) * profile.speedMult));
+  };
+  ensureHeavyEnemy('iron_guardian');
+  ensureHeavyEnemy('frost_knight');
+
+  const signature = `${spawnStyle}|${usedArchetypes[0] ?? 'none'}|${endStyle}|${usedArchetypes.join(',')}`;
+
   return {
     biome: pickBiomeForLevel(loopNumber),
     platforms,
@@ -1062,8 +2063,10 @@ export function generateLevel(loopNumber = 1, variationSeed?: number): LevelBlue
     goalX,
     goalY,
     spawnX: SAFE_SPAWN_X,
-    spawnY: GROUND_Y,
+    spawnY,
     worldWidth: sanctuaryX + sanctuaryW + 140,
+    layoutSeed: seed,
+    signature,
   };
 }
 

@@ -424,6 +424,29 @@ export interface Collectible {
   bobOffset: number;
 }
 
+export type HazardKind =
+  | 'wisp'
+  | 'sentinel'
+  | 'ember_imp'
+  | 'iron_guardian'
+  | 'frost_knight';
+
+export type EnemyProjectileKind = 'ember_bolt' | 'iron_orb' | 'frost_shard';
+
+export interface EnemyProjectileEntity {
+  id: number;
+  kind: EnemyProjectileKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  radius: number;
+  damage: number;
+  dir: 1 | -1;
+  age: number;
+}
+
 export interface Hazard {
   id: string;
   x: number;
@@ -432,8 +455,14 @@ export interface Hazard {
   maxX: number;
   vx: number;
   radius: number;
-  kind: 'wisp' | 'sentinel';
+  kind: HazardKind;
   phase: number;
+  hp: number;
+  maxHp: number;
+  hurtFlashTimer?: number;
+  attackCooldown?: number;
+  attackWindup?: number;
+  attackAimDir?: 1 | -1;
 }
 
 export interface Checkpoint {

@@ -72,6 +72,7 @@ const ES_KARAKTER_IMAGE_CANDIDATES = [
 ];
 
 const ES_EFEK_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/es_efek_849a0a5d.png'),
   resolveAssetUrl('assets/aistudio/es_efek.png'),
   resolveAssetUrl('assets/es_efek.png'),
   resolveAssetUrl('es_efek.png'),
@@ -702,125 +703,156 @@ function buildProceduralEsEfekSheet(cfg: SeranganEsConfig): HTMLCanvasElement {
 
   const snap4 = (n: number) => Math.round(n / 4) * 4;
 
-  const drawCrystalSpike = (
+  // Draws a slanted diagonal faceted ice blade leaning forward like es_efek.png
+  const drawSlantedCrystal = (
     ox: number,
     oy: number,
     baseX: number,
     baseY: number,
-    halfW: number,
-    height: number,
-    tilt = 0,
+    baseHalfW: number,
+    reachX: number,
+    heightY: number,
   ) => {
-    for (let dy = 0; dy <= height; dy += 4) {
-      const t = dy / Math.max(4, height);
-      const currHalf = Math.max(2, Math.round(halfW * (1 - t * 0.92)));
-      const rowY = baseY - dy;
-      const tipShift = Math.round(tilt * t);
-      const leftX = snap4(baseX - currHalf + tipShift);
-      const totalW = Math.max(4, snap4(currHalf * 2));
+    const steps = Math.max(4, Math.ceil(heightY / 4));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const curY = snap4(baseY - t * heightY);
+      const centerX = snap4(baseX + Math.pow(t, 0.92) * reachX);
+      const halfSpan = Math.max(2, Math.round(baseHalfW * (1 - t * 0.9)));
+      const leftX = snap4(centerX - halfSpan);
+      const spanW = Math.max(4, snap4(halfSpan * 2));
 
-      // Dark glacial outline & core
-      ctx.fillStyle = '#0c4a6e';
-      ctx.fillRect(ox + leftX - 4, oy + rowY, totalW + 8, 4);
+      // Crisp steel-blue crystal outline
+      ctx.fillStyle = '#1e5b96';
+      ctx.fillRect(ox + leftX - 4, oy + curY, spanW + 8, 4);
 
-      // Shadowed right facet
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(ox + leftX, oy + rowY, totalW, 4);
+      // Shaded lower/right ice facet
+      ctx.fillStyle = '#4ea3d1';
+      ctx.fillRect(ox + leftX, oy + curY, spanW, 4);
 
-      // Bright mid-cyan left facet
-      const litW = Math.max(4, snap4(totalW * 0.58));
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(ox + leftX, oy + rowY, litW, 4);
+      // Mid glacial cyan facet
+      const midW = Math.max(4, snap4(spanW * 0.68));
+      ctx.fillStyle = '#8ad8f0';
+      ctx.fillRect(ox + leftX, oy + curY, midW, 4);
 
-      // Specular ice highlight ridge
-      const hiW = Math.max(4, snap4(totalW * 0.28));
-      ctx.fillStyle = t > 0.72 ? '#f0f9ff' : '#bae6fd';
-      ctx.fillRect(ox + leftX + 4, oy + rowY, hiW, 4);
+      // Bright frost-white upper ridge
+      const hiW = Math.max(4, snap4(spanW * 0.34));
+      ctx.fillStyle = t > 0.62 ? '#f4fbff' : '#c9f0fc';
+      ctx.fillRect(ox + leftX + (t > 0.8 ? 0 : 4), oy + curY, hiW, 4);
     }
 
-    // Crisp frost base rim
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(ox + snap4(baseX - halfW - 4), oy + baseY - 4, snap4(halfW * 2 + 8), 4);
+    // Razor tip pixel
+    ctx.fillStyle = '#f4fbff';
+    ctx.fillRect(ox + snap4(baseX + reachX), oy + snap4(baseY - heightY), 4, 4);
   };
 
-  const drawFrostGround = (ox: number, oy: number, startX: number, width: number) => {
-    ctx.fillStyle = '#075985';
-    ctx.fillRect(ox + snap4(startX - 4), oy + pivY - 4, snap4(width + 8), 8);
-    ctx.fillStyle = '#7dd3fc';
+  const drawFrostMist = (ox: number, oy: number, startX: number, width: number, puffs: number) => {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.38)';
+    for (let i = 0; i < puffs; i++) {
+      const px = snap4(startX + (i / Math.max(1, puffs)) * width);
+      const ph = 12 + ((i * 7) % 20);
+      ctx.fillRect(ox + px, oy + pivY - ph, 16, ph);
+    }
+    ctx.fillStyle = '#7ebce0';
     ctx.fillRect(ox + snap4(startX), oy + pivY - 4, snap4(width), 4);
-    for (let x = 0; x < width; x += 24) {
-      ctx.fillStyle = '#f0f9ff';
+    ctx.fillStyle = '#d8f3fd';
+    for (let x = 8; x < width - 8; x += 20) {
       ctx.fillRect(ox + snap4(startX + x), oy + pivY - 8, 8, 4);
+    }
+  };
+
+  const drawDiamondShard = (
+    ox: number,
+    oy: number,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    tilt = 0,
+  ) => {
+    for (let dy = -ry; dy <= ry; dy += 4) {
+      const wFrac = 1 - Math.abs(dy) / Math.max(4, ry + 4);
+      const hw = Math.max(2, snap4(rx * wFrac));
+      const sx = snap4(cx + Math.round((dy / Math.max(4, ry)) * tilt) - hw);
+      const sy = snap4(cy + dy);
+      ctx.fillStyle = '#1e5b96';
+      ctx.fillRect(ox + sx - 4, oy + sy, hw * 2 + 8, 4);
+      ctx.fillStyle = dy < 0 ? '#d8f3fd' : '#6bc2e8';
+      ctx.fillRect(ox + sx, oy + sy, hw * 2, 4);
+      if (hw >= 4 && dy <= 0) {
+        ctx.fillStyle = '#f4fbff';
+        ctx.fillRect(ox + sx, oy + sy, hw, 4);
+      }
     }
   };
 
   // Frame 0: duri_kecil (x=0, y=0) — aligns with hitbox x:+10..+82, height:62
   {
     const def = cfg.effects.frames.duri_kecil;
-    drawFrostGround(def.x, def.y, pivX + 8, 76);
-    drawCrystalSpike(def.x, def.y, pivX + 34, pivY, 16, 48, -4);
-    drawCrystalSpike(def.x, def.y, pivX + 60, pivY, 18, 62, 6);
+    drawFrostMist(def.x, def.y, pivX + 8, 76, 4);
+    drawSlantedCrystal(def.x, def.y, pivX + 24, pivY, 12, 34, 42);
+    drawSlantedCrystal(def.x, def.y, pivX + 34, pivY, 14, 48, 62);
+    drawSlantedCrystal(def.x, def.y, pivX + 54, pivY, 10, 26, 30);
+    // Tiny flying frost droplets
+    ctx.fillStyle = '#8ad8f0';
+    ctx.fillRect(def.x + pivX + 24, def.y + pivY - 32, 4, 4);
+    ctx.fillRect(def.x + pivX + 72, def.y + pivY - 40, 4, 4);
   }
 
   // Frame 1: duri_sedang (x=384, y=0) — aligns with hitbox x:+10..+209, height:84
   {
     const def = cfg.effects.frames.duri_sedang;
-    drawFrostGround(def.x, def.y, pivX + 8, 200);
-    drawCrystalSpike(def.x, def.y, pivX + 38, pivY, 18, 60, -4);
-    drawCrystalSpike(def.x, def.y, pivX + 94, pivY, 24, 84, 6);
-    drawCrystalSpike(def.x, def.y, pivX + 150, pivY, 22, 72, 10);
-    drawCrystalSpike(def.x, def.y, pivX + 190, pivY, 16, 52, 12);
+    drawFrostMist(def.x, def.y, pivX + 8, 200, 7);
+    drawSlantedCrystal(def.x, def.y, pivX + 40, pivY, 16, 44, 46);
+    drawSlantedCrystal(def.x, def.y, pivX + 78, pivY, 20, 62, 68);
+    drawSlantedCrystal(def.x, def.y, pivX + 124, pivY, 22, 82, 84);
+    drawSlantedCrystal(def.x, def.y, pivX + 162, pivY, 16, 46, 52);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(def.x + pivX + 196, def.y + pivY - 52, 4, 4);
+    ctx.fillRect(def.x + pivX + 184, def.y + pivY - 68, 4, 4);
   }
 
   // Frame 2: duri_besar (x=768, y=0) — aligns with hitbox x:+10..+272, height:126
   {
     const def = cfg.effects.frames.duri_besar;
-    drawFrostGround(def.x, def.y, pivX + 6, 268);
-    drawCrystalSpike(def.x, def.y, pivX + 36, pivY, 20, 76, -6);
-    drawCrystalSpike(def.x, def.y, pivX + 92, pivY, 26, 108, 4);
-    drawCrystalSpike(def.x, def.y, pivX + 156, pivY, 32, 126, 10);
-    drawCrystalSpike(def.x, def.y, pivX + 216, pivY, 24, 96, 14);
-    drawCrystalSpike(def.x, def.y, pivX + 256, pivY, 16, 68, 16);
+    drawFrostMist(def.x, def.y, pivX + 6, 268, 10);
+    drawSlantedCrystal(def.x, def.y, pivX + 42, pivY, 22, 48, 56);
+    drawSlantedCrystal(def.x, def.y, pivX + 86, pivY, 26, 78, 92);
+    drawSlantedCrystal(def.x, def.y, pivX + 132, pivY, 28, 92, 114);
+    drawSlantedCrystal(def.x, def.y, pivX + 172, pivY, 30, 100, 126);
+    drawSlantedCrystal(def.x, def.y, pivX + 220, pivY, 20, 52, 74);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(def.x + pivX + 120, def.y + pivY - 108, 4, 4);
+    ctx.fillRect(def.x + pivX + 252, def.y + pivY - 88, 4, 4);
   }
 
-  // Frame 3: pecahan (x=1152, y=0) — ice shatter burst shards & frost mist
+  // Frame 3: pecahan (x=1152, y=0) — shattered ice rubble + radial flying diamond shards
   {
     const def = cfg.effects.frames.pecahan;
-    drawFrostGround(def.x, def.y, pivX + 12, 220);
-    const shards = [
-      [34, -44, 12, 16, '#7dd3fc'],
-      [68, -92, 16, 12, '#bae6fd'],
-      [98, -64, 12, 20, '#38bdf8'],
-      [130, -118, 16, 16, '#f0f9ff'],
-      [164, -84, 20, 12, '#7dd3fc'],
-      [196, -104, 12, 16, '#e0f2fe'],
-      [226, -54, 16, 12, '#38bdf8'],
-      [114, -28, 12, 12, '#0284c7'],
-      [182, -32, 16, 12, '#0284c7'],
-      [54, -18, 8, 8, '#f0f9ff'],
-      [246, -24, 12, 8, '#bae6fd'],
-    ] as const;
-    for (const [sx, sy, sw, sh, col] of shards) {
-      ctx.fillStyle = '#0c4a6e';
-      ctx.fillRect(def.x + pivX + sx - 4, def.y + pivY + sy - 4, sw + 8, sh + 8);
-      ctx.fillStyle = col;
-      ctx.fillRect(def.x + pivX + sx, def.y + pivY + sy, sw, sh);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(def.x + pivX + sx, def.y + pivY + sy, Math.max(4, sw / 2), 4);
-    }
+    drawFrostMist(def.x, def.y, pivX + 10, 232, 9);
+    drawSlantedCrystal(def.x, def.y, pivX + 36, pivY, 18, 30, 36);
+    drawSlantedCrystal(def.x, def.y, pivX + 76, pivY, 22, 26, 44);
+    drawSlantedCrystal(def.x, def.y, pivX + 158, pivY, 22, 28, 40);
+    drawSlantedCrystal(def.x, def.y, pivX + 204, pivY, 18, 28, 32);
+
+    drawDiamondShard(def.x, def.y, pivX + 68, pivY - 84, 8, 16, 8);
+    drawDiamondShard(def.x, def.y, pivX + 106, pivY - 118, 8, 20, 4);
+    drawDiamondShard(def.x, def.y, pivX + 144, pivY - 104, 10, 18, -4);
+    drawDiamondShard(def.x, def.y, pivX + 186, pivY - 96, 8, 16, -8);
+    drawDiamondShard(def.x, def.y, pivX + 222, pivY - 68, 8, 12, -10);
+    drawDiamondShard(def.x, def.y, pivX + 124, pivY - 64, 6, 12, 0);
   }
 
   // Row 2 elements (elemen_duri_kecil, elemen_duri_besar, elemen_serpihan)
   {
     const d1 = cfg.effects.frames.elemen_duri_kecil;
-    drawCrystalSpike(d1.x, d1.y, pivX + 44, pivY, 18, 72, 4);
+    drawSlantedCrystal(d1.x, d1.y, pivX + 28, pivY, 14, 56, 68);
     const d2 = cfg.effects.frames.elemen_duri_besar;
-    drawCrystalSpike(d2.x, d2.y, pivX + 76, pivY, 32, 128, 8);
+    drawSlantedCrystal(d2.x, d2.y, pivX + 36, pivY, 26, 94, 118);
     const d3 = cfg.effects.frames.elemen_serpihan;
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(d3.x + pivX + 24, d3.y + pivY - 40, 16, 16);
-    ctx.fillStyle = '#f0f9ff';
-    ctx.fillRect(d3.x + pivX + 52, d3.y + pivY - 64, 12, 12);
+    drawDiamondShard(d3.x, d3.y, pivX + 42, pivY - 48, 8, 14, 8);
+    drawDiamondShard(d3.x, d3.y, pivX + 74, pivY - 68, 8, 18, 0);
+    drawDiamondShard(d3.x, d3.y, pivX + 104, pivY - 44, 8, 14, -8);
   }
 
   return sheet;
