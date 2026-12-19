@@ -5,9 +5,11 @@
 
 import { Flame, Shield, Snowflake } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DialogueBox } from './components/DialogueBox';
 import { GameOverlays } from './components/GameOverlays';
 import { LevelSelectModal } from './components/LevelSelectModal';
 import { PixelHud } from './components/PixelHud';
+import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { TouchControls } from './components/TouchControls';
 import { gameAudio } from './engine/audio';
 import { GameEngine } from './engine/GameEngine';
@@ -26,6 +28,26 @@ import {
   type Language,
 } from './i18n/translations';
 import type { ClearedLevelRecord, GameState, HudSnapshot, MagicUpgradeKind } from './types/game';
+
+const INTRO_SEEN_KEY = 'reruntuhan_langit_intro_seen';
+
+function hasSeenIntro(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(INTRO_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markIntroSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(INTRO_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 const INITIAL_HUD: HudSnapshot = {
   loopCount: 1,
@@ -92,11 +114,18 @@ export default function App() {
   const [lang, setLang] = useState<Language>(() => initialLoaded.progress.lang);
   const langRef = useRef(lang);
   const [creatorLogo, setCreatorLogo] = useState<HTMLCanvasElement | null>(null);
+  const [heroPortrait, setHeroPortrait] = useState<HTMLCanvasElement | null>(null);
   const [clearedLevels, setClearedLevels] = useState<ClearedLevelRecord[]>(
     () => initialLoaded.progress.clearedLevels,
   );
   const [levelMenuOpen, setLevelMenuOpen] = useState(false);
   const levelMenuOpenRef = useRef(levelMenuOpen);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [storyStartsGame, setStoryStartsGame] = useState(false);
+  const storyOpenRef = useRef(storyOpen);
+  const [activeDialogueKey, setActiveDialogueKey] = useState<string | null>(null);
+  const dialogueOpenRef = useRef(false);
+  const seenDialoguesRef = useRef<Set<string>>(new Set());
   const pendingUpgradeRef = useRef(false);
 
   useEffect(() => {
@@ -113,6 +142,58 @@ export default function App() {
       engineRef.current?.clearInputs();
     }
   }, [levelMenuOpen]);
+
+  useEffect(() => {
+    storyOpenRef.current = storyOpen;
+    if (storyOpen) {
+      engineRef.current?.clearInputs();
+    }
+  }, [storyOpen]);
+
+  useEffect(() => {
+    const isOpen = Boolean(activeDialogueKey);
+    dialogueOpenRef.current = isOpen;
+    engineRef.current?.setDialoguePaused(isOpen);
+  }, [activeDialogueKey]);
+
+  // Trigger in-game JRPG dialogues once per milestone / boss encounter
+  useEffect(() => {
+    if (!ready || gameState !== 'PLAYING' || hud.isTrainingArena || storyOpen || activeDialogueKey) {
+      return;
+    }
+    const seen = seenDialoguesRef.current;
+    const triggerOnce = (key: string) => {
+      if (seen.has(key)) return false;
+      seen.add(key);
+      setActiveDialogueKey(key);
+      return true;
+    };
+
+    if (hud.boss && (hud.finalAttackVisible || hud.iceRainVisible)) {
+      if (triggerOnce('final_awakening')) return;
+    }
+    if (hud.boss) {
+      const bossKey = `boss_${hud.boss.kind}`;
+      if (triggerOnce(bossKey)) return;
+    }
+    if (hud.loopCount === 1) {
+      triggerOnce('level1_start');
+    } else if (hud.loopCount === 2) {
+      triggerOnce('level2_shield');
+    } else if (hud.loopCount === 3) {
+      triggerOnce('level3_ice');
+    }
+  }, [
+    ready,
+    gameState,
+    hud.loopCount,
+    hud.isTrainingArena,
+    hud.boss,
+    hud.finalAttackVisible,
+    hud.iceRainVisible,
+    storyOpen,
+    activeDialogueKey,
+  ]);
 
   const touchOverrideRef = useRef(false);
   const detectMobileTouchDevice = () => {
@@ -215,6 +296,7 @@ export default function App() {
       .then((sprites) => {
         if (!active || !canvasRef.current) return;
         setCreatorLogo(sprites.creatorLogoCanvas);
+        setHeroPortrait(sprites.frames.idle[0] ?? null);
         engine = new GameEngine(
           canvasRef.current,
           sprites,
@@ -303,6 +385,7 @@ export default function App() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (storyOpenRef.current || dialogueOpenRef.current) return;
       if (levelMenuOpenRef.current) {
         if (e.code === 'Escape') {
           e.preventDefault();
@@ -359,6 +442,8 @@ export default function App() {
 
       if ((e.code === 'Enter' || e.code === 'Space') && st !== 'PLAYING' && st !== 'PAUSED') {
         e.preventDefault();
+        seenDialoguesRef.current = new Set();
+        setActiveDialogueKey(null);
         if (st === 'LEVEL_COMPLETE') {
           if (pendingUpgradeRef.current) return;
           engine.nextLevel();
@@ -429,26 +514,56 @@ export default function App() {
     engine.setState(st === 'PLAYING' ? 'PAUSED' : 'PLAYING');
   }, []);
 
+  const resetDialogueSeen = useCallback(() => {
+    seenDialoguesRef.current = new Set();
+    setActiveDialogueKey(null);
+  }, []);
+
   const handleStart = useCallback(() => {
     gameAudio.unlock();
+    if (!initialLoadedRef.current.hasSavedRun && !hasSeenIntro()) {
+      setStoryStartsGame(true);
+      setStoryOpen(true);
+      return;
+    }
+    resetDialogueSeen();
     engineRef.current?.restartCurrentLevel();
+  }, [resetDialogueSeen]);
+
+  const handleOpenStory = useCallback(() => {
+    gameAudio.unlock();
+    setStoryStartsGame(false);
+    setStoryOpen(true);
   }, []);
+
+  const handleFinishStory = useCallback(() => {
+    gameAudio.unlock();
+    markIntroSeen();
+    setStoryOpen(false);
+    if (storyStartsGame) {
+      setStoryStartsGame(false);
+      resetDialogueSeen();
+      engineRef.current?.restartCurrentLevel();
+    }
+  }, [storyStartsGame, resetDialogueSeen]);
 
   const handleRetryLevel = useCallback(() => {
     gameAudio.unlock();
+    resetDialogueSeen();
     engineRef.current?.restartCurrentLevel();
-  }, []);
+  }, [resetDialogueSeen]);
 
   const handleResetProgress = useCallback(() => {
     gameAudio.unlock();
     const fresh = resetSavedProgress(langRef.current);
+    resetDialogueSeen();
     setClearedLevels(fresh.clearedLevels);
     setLevelMenuOpen(false);
     const engine = engineRef.current;
     if (!engine) return;
     const nextTarget: GameState = engine.getState() === 'TITLE_MENU' ? 'TITLE_MENU' : 'PLAYING';
     engine.resetProgress(nextTarget);
-  }, []);
+  }, [resetDialogueSeen]);
 
   const handleResume = useCallback(() => {
     gameAudio.unlock();
@@ -508,18 +623,20 @@ export default function App() {
     gameAudio.unlock();
     const engine = engineRef.current;
     if (!engine) return;
+    resetDialogueSeen();
     saveActiveLevelState(hud.loopCount + 1, hud.score, langRef.current, hud.magicLevels);
     engine.nextLevel();
-  }, [hud.loopCount, hud.score, hud.magicLevels]);
+  }, [hud.loopCount, hud.score, hud.magicLevels, resetDialogueSeen]);
 
   const handleSelectLevel = useCallback(
     (level: number) => {
       gameAudio.unlock();
       setLevelMenuOpen(false);
+      resetDialogueSeen();
       saveActiveLevelState(level, hud.score, langRef.current, hud.magicLevels);
       engineRef.current?.startAtLevel(level);
     },
-    [hud.score, hud.magicLevels],
+    [hud.score, hud.magicLevels, resetDialogueSeen],
   );
 
   const handleUpgradeMagic = useCallback((kind: MagicUpgradeKind) => {
@@ -587,9 +704,11 @@ export default function App() {
           shieldRemaining={hud.shieldRemaining}
           shieldCooldown={hud.shieldCooldown}
           shieldMaxCooldown={hud.shieldMaxCooldown}
+          shieldUnlocked={hud.shieldUnlocked ?? true}
           iceAttackAvailable={hud.iceAttackAvailable}
           iceAttackCooldown={hud.iceAttackCooldown}
           iceAttackMaxCooldown={hud.iceAttackMaxCooldown}
+          iceUnlocked={hud.iceUnlocked ?? true}
           finalAttackVisible={hud.finalAttackVisible}
           finalAttackAvailable={hud.finalAttackAvailable}
           onTriggerFinalAttack={handleTriggerFinalAttack}
@@ -658,6 +777,7 @@ export default function App() {
             </span>
           </div>
           <div className="pointer-events-none fixed right-4 bottom-4 z-20 flex items-center gap-2.5">
+            {(hud.shieldUnlocked ?? true) ? (
             <button
               type="button"
               disabled={!hud.shieldAvailable}
@@ -698,7 +818,9 @@ export default function App() {
                     : 'K / Shift'}
               </span>
             </button>
+            ) : null}
 
+            {(hud.iceUnlocked ?? true) ? (
             <button
               type="button"
               disabled={!hud.iceAttackAvailable}
@@ -733,6 +855,7 @@ export default function App() {
                   : 'R / Q'}
               </span>
             </button>
+            ) : null}
 
             <button
               type="button"
@@ -783,6 +906,7 @@ export default function App() {
           onUpgradeMagic={handleUpgradeMagic}
           onStartTraining={handleStartTraining}
           onExitTraining={handleExitTraining}
+          onOpenStory={handleOpenStory}
         />
       )}
 
@@ -801,6 +925,21 @@ export default function App() {
           onClose={() => setLevelMenuOpen(false)}
         />
       )}
+      {/* Story Intro Cutscene Overlay */}
+      <StoryIntroOverlay
+        open={storyOpen}
+        lang={lang}
+        onComplete={handleFinishStory}
+        onSkip={handleFinishStory}
+      />
+
+      {/* In-Game JRPG Visual-Novel Dialogue Box */}
+      <DialogueBox
+        lines={activeDialogueKey ? (t.inGameDialogues[activeDialogueKey] ?? null) : null}
+        lang={lang}
+        heroPortraitCanvas={heroPortrait}
+        onFinish={() => setActiveDialogueKey(null)}
+      />
     </main>
   );
 }

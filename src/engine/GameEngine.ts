@@ -134,6 +134,7 @@ export class GameEngine {
 
   private gameState: GameState = 'TITLE_MENU';
   private trainingMode = false;
+  private dialoguePaused = false;
   private preTrainingLevel = 1;
   private preTrainingScore = 0;
   private loopCount = 1;
@@ -691,8 +692,24 @@ export class GameEngine {
     );
   }
 
+  public setDialoguePaused(paused: boolean) {
+    this.dialoguePaused = paused;
+    if (paused) {
+      this.clearInputs();
+    }
+  }
+
+  public isIceUnlocked(): boolean {
+    return this.trainingMode || this.highestLevel >= 3;
+  }
+
+  public isShieldUnlocked(): boolean {
+    return this.trainingMode || this.highestLevel >= 2;
+  }
+
   public canTriggerIceAttack(): boolean {
-    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode) return false;
+    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode || this.dialoguePaused) return false;
+    if (!this.isIceUnlocked()) return false;
     if (this.iceAttackActive || this.finalAttackActive || this.iceRainActive) return false;
     return this.iceAttackCooldown <= 0;
   }
@@ -707,7 +724,8 @@ export class GameEngine {
   }
 
   public canTriggerShield(): boolean {
-    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode) return false;
+    if (this.gameState !== 'PLAYING' || this.debugOpts.manualMode || this.dialoguePaused) return false;
+    if (!this.isShieldUnlocked()) return false;
     if (this.finalAttackActive || this.iceRainActive) return false;
     return this.shieldTimer <= 0 && this.shieldCooldown <= 0;
   }
@@ -1199,7 +1217,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.gameState !== 'PLAYING') {
+    if (this.gameState !== 'PLAYING' || this.dialoguePaused) {
       return;
     }
 
@@ -4725,11 +4743,13 @@ export class GameEngine {
       iceAttackActive: this.iceAttackActive,
       iceAttackCooldown: Number(this.iceAttackCooldown.toFixed(1)),
       iceAttackMaxCooldown: Number(this.getIceCooldownSec().toFixed(1)),
+      iceUnlocked: this.isIceUnlocked(),
       shieldAvailable: this.canTriggerShield(),
       shieldActive: this.shieldTimer > 0,
       shieldRemaining: Number(this.shieldTimer.toFixed(1)),
       shieldCooldown: Number(this.shieldCooldown.toFixed(1)),
       shieldMaxCooldown: Number(this.getShieldCooldownSec().toFixed(1)),
+      shieldUnlocked: this.isShieldUnlocked(),
       finalAttackVisible: this.trainingMode || (this.isGolemBossBelowThreshold() && (!this.finalAttackUsed || this.finalAttackActive)),
       finalAttackAvailable: this.canTriggerFinalAttack(),
       finalAttackActive: this.finalAttackActive,

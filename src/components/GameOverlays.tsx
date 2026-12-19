@@ -1,4 +1,4 @@
-import { Flame, Snowflake, Sparkles, Swords } from 'lucide-react';
+import { BookOpen, Flame, Snowflake, Sparkles, Swords } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { GameState, HudSnapshot, MagicUpgradeKind } from '../types/game';
@@ -23,6 +23,7 @@ interface GameOverlaysProps {
   onUpgradeMagic: (kind: MagicUpgradeKind) => void;
   onStartTraining: () => void;
   onExitTraining: () => void;
+  onOpenStory: () => void;
 }
 
 function PixelCreatorLogoCanvas({ logo }: { logo: HTMLCanvasElement | null }) {
@@ -91,6 +92,7 @@ export function GameOverlays({
   onUpgradeMagic,
   onStartTraining,
   onExitTraining,
+  onOpenStory,
 }: GameOverlaysProps) {
   if (gameState === 'PLAYING') return null;
 
@@ -147,6 +149,14 @@ export function GameOverlays({
             >
               <Swords className="h-4 w-4 text-[#bae6fd]" />
               {t.trainingBtn}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenStory}
+              className="pixel-btn flex items-center gap-1.5 bg-[#4c1d95] px-5 sm:px-6 py-3 sm:py-3.5 font-pixel text-xs sm:text-sm uppercase text-[#f3e8ff] hover:bg-[#6d28d9] whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="h-4 w-4 text-[#e9d5ff]" />
+              {t.storyBtn}
             </button>
             <button
               type="button"

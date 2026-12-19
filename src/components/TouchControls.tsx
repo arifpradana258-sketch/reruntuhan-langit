@@ -10,9 +10,11 @@ interface TouchControlsProps {
   shieldRemaining: number;
   shieldCooldown: number;
   shieldMaxCooldown: number;
+  shieldUnlocked?: boolean;
   iceAttackAvailable: boolean;
   iceAttackCooldown: number;
   iceAttackMaxCooldown: number;
+  iceUnlocked?: boolean;
   finalAttackVisible?: boolean;
   finalAttackAvailable: boolean;
   onTriggerFinalAttack: () => void;
@@ -32,9 +34,11 @@ export function TouchControls({
   shieldRemaining,
   shieldCooldown,
   shieldMaxCooldown,
+  shieldUnlocked = true,
   iceAttackAvailable,
   iceAttackCooldown,
   iceAttackMaxCooldown,
+  iceUnlocked = true,
   finalAttackVisible = false,
   finalAttackAvailable,
   onTriggerFinalAttack,
@@ -308,7 +312,9 @@ export function TouchControls({
         {/* Right Thumb Zone: Compact 2-Row Ergonomic Arc (Skills above Primary Attack & Jump) */}
         <div className="pointer-events-none flex flex-col items-end gap-1.5 sm:gap-2 short-landscape:gap-1.5">
           {/* Top Row: Shield & Ice Attack */}
+          {shieldUnlocked || iceUnlocked ? (
           <div className="pointer-events-auto flex items-center justify-end gap-1 min-[400px]:gap-1.5 sm:gap-2 short-landscape:gap-1.5">
+          {shieldUnlocked ? (
           <button
             type="button"
             disabled={!shieldAvailable}
@@ -347,7 +353,9 @@ export function TouchControls({
               {t.shieldBtn}
             </span>
           </button>
+          ) : null}
 
+          {iceUnlocked ? (
           <button
             type="button"
             disabled={!iceAttackAvailable}
@@ -380,7 +388,9 @@ export function TouchControls({
               {t.iceAttackBtn}
             </span>
           </button>
-        </div>
+          ) : null}
+          </div>
+          ) : null}
 
         {/* Bottom Row: Attack & Jump (Jump anchored in bottom-right thumb corner) */}
         <div className="pointer-events-auto flex items-end justify-end gap-1.5 min-[400px]:gap-2 short-landscape:gap-2">

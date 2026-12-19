@@ -127,6 +127,22 @@ export interface TranslationStrings {
   trainingDummyPrefix: string;
   trainingDummyName: string;
   trainingHint: string;
+  // Story Intro
+  storyBtn: string;
+  storySkipBtn: string;
+  storyNextBtn: string;
+  storyPrevBtn: string;
+  storyStartBtn: string;
+  storyScenes: { title: string; speaker?: string; text: string }[];
+  // In-game JRPG Dialogue
+  dialogueSkipBtn: string;
+  dialogueHeroName: string;
+  dialogueBookName: string;
+  dialogueLockedHint: (region: number) => string;
+  inGameDialogues: Record<
+    string,
+    { speakerKey: 'hero' | 'book' | 'golem' | 'archmage' | 'wyvern' | 'colossus' | 'reaper'; text: string }[]
+  >;
   // Debug Panel
   debugPanelTitle: string;
   closeDebugAria: string;
@@ -254,6 +270,78 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     trainingDummyPrefix: 'TARGET',
     trainingDummyName: 'GOLEM LATIHAN',
     trainingHint: 'Uji semua jurus tanpa batas (F Api · G Hujan Es · R/Q Es · K Pelindung)',
+    storyBtn: 'Cerita',
+    storySkipBtn: 'Lewati',
+    storyNextBtn: 'Lanjut',
+    storyPrevBtn: 'Kembali',
+    storyStartBtn: 'Mulai Petualangan!',
+    storyScenes: [
+      {
+        title: 'Anak yang Percaya Sihir',
+        text: 'Di sebuah sekolah menengah, ada seorang remaja biasa yang sangat percaya bahwa sihir itu nyata. Sayangnya, teman-temannya sering menertawakan dan mengejeknya hingga ia sering merasa sedih dan sendirian.',
+      },
+      {
+        title: 'Pasar Barang Bekas',
+        text: 'Suatu sore sepulang sekolah, ia berjalan melewati pasar barang bekas. Matanya terpaku pada sebuah buku tua misterius—ukiran di sampulnya persis seperti buku sihir yang pernah ia lihat di perpustakaan sekolah.',
+      },
+      {
+        title: 'Hadiah dari Penjual',
+        speaker: 'Penjual Tua',
+        text: 'Ketika ia hendak membayarnya, penjual tua itu tersenyum lembut dan berkata, "Ambil saja, gratis." Dengan hati terharu dan penuh rasa terima kasih, ia pun membawa pulang buku itu.',
+      },
+      {
+        title: 'Tanda Telapak Tangan',
+        text: 'Malam harinya di kamar, ia membuka halaman buku tersebut dan menemukan gambar telapak tangan yang berpendar cahaya biru. Begitu ia menempelkan telapak tangannya, rasa kantuk yang begitu berat tiba-tiba menyelimutinya...',
+      },
+      {
+        title: 'Terbangun di Reruntuhan Langit',
+        text: 'Saat ia membuka mata, kamarnya telah menghilang. Di hadapannya terbentang pulau-pulau melayang di bawah langit biru—dunia sihir yang selama ini ia yakini benar-benar nyata. Petualangannya dimulai sekarang!',
+      },
+    ],
+    dialogueSkipBtn: 'Lewati',
+    dialogueHeroName: 'Arif',
+    dialogueBookName: 'Buku Sihir',
+    dialogueLockedHint: (region) => `Wilayah ${region}`,
+    inGameDialogues: {
+      level1_start: [
+        { speakerKey: 'hero', text: 'Di... di mana ini? Pulau melayang di langit?! Jadi sihir itu benar-benar nyata...' },
+        { speakerKey: 'book', text: 'Segel pertama telah terbuka. Gunakan Sihir Api (J/Z) untuk melindungimu dari bahaya di depan!' },
+        { speakerKey: 'hero', text: 'Aku bisa merasakan api di tanganku! Baiklah—ayo jelajahi tempat ini!' },
+      ],
+      level2_shield: [
+        { speakerKey: 'book', text: 'Tekadmu menguat. Segel kedua terbuka—Pelindung Mana (K/Shift) kini melindungimu!' },
+        { speakerKey: 'hero', text: 'Perisai cahaya ini keren sekali! Sekarang aku lebih siap menghadapi apa pun.' },
+      ],
+      level3_ice: [
+        { speakerKey: 'book', text: 'Selamat datang di Kuil Mana. Segel ketiga bangkit—Sihir Es (R/Q) siap kamu gunakan!' },
+        { speakerKey: 'hero', text: 'Dingin tapi kuat! Dengan Api, Es, dan Pelindung, tak ada yang bisa menghentikanku.' },
+      ],
+      boss_stone_golem: [
+        { speakerKey: 'golem', text: 'Pembawa buku kuno... buktikan kau layak melewati reruntuhan ini!' },
+        { speakerKey: 'hero', text: 'Golem batu raksasa?! Aku tidak akan mundur!' },
+      ],
+      final_awakening: [
+        { speakerKey: 'book', text: 'Pertahanan lawan mulai retak! Dua halaman terakhir buku ini akhirnya bergetar dan terbuka...' },
+        { speakerKey: 'book', text: 'Bara Kepercayaan melahirkan Api Merah (F), dan ketenangan hatimu memanggil Hujan Es—Langit Membeku (G)!' },
+        { speakerKey: 'hero', text: 'Semua yang dulu diejek ternyata jadi kekuatanku... saatnya mengakhiri pertarungan ini!' },
+      ],
+      boss_crystal_archmage: [
+        { speakerKey: 'archmage', text: 'Menarik sekali... seorang manusia bisa menyalakan kembali buku sang penjaga.' },
+        { speakerKey: 'hero', text: 'Kau mengenal buku ini? Tunjukkan kekuatan sihirmu!' },
+      ],
+      boss_ember_wyvern: [
+        { speakerKey: 'wyvern', text: 'Langit ini membara di bawah sayapku! Jangan harap bisa lewat dengan mudah!' },
+        { speakerKey: 'hero', text: 'Naga sungguhan?! Aku harus membaca gerakannya dengan cermat.' },
+      ],
+      boss_storm_colossus: [
+        { speakerKey: 'colossus', text: 'Guntur menguji setiap langkah pembawa segel. Bersiaplah!' },
+        { speakerKey: 'hero', text: 'Petir di mana-mana—saatnya mengandalkan Pelindung Mana!' },
+      ],
+      boss_shadow_reaper: [
+        { speakerKey: 'reaper', text: 'Penjual tua itu memang selalu memilih orang yang keras kepala sepertimu...' },
+        { speakerKey: 'hero', text: 'Tunggu—kau mengenal kakek penjual buku itu?! Siapa kalian sebenarnya?!' },
+      ],
+    },
     debugPanelTitle: 'Uji Animasi & Wilayah',
     closeDebugAria: 'Tutup Panel Uji',
     modeAuto: 'Otomatis',
@@ -378,6 +466,78 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     trainingDummyPrefix: 'DUMMY',
     trainingDummyName: 'TRAINING GOLEM',
     trainingHint: 'Test all powers freely (F Fire · G Ice Rain · R/Q Ice · K Shield)',
+    storyBtn: 'Story',
+    storySkipBtn: 'Skip',
+    storyNextBtn: 'Next',
+    storyPrevBtn: 'Back',
+    storyStartBtn: 'Begin Adventure!',
+    storyScenes: [
+      {
+        title: 'The Boy Who Believed',
+        text: 'An ordinary high school student deeply believed that magic was real. Because of that, his classmates constantly mocked and laughed at him, leaving him lonely and heartbroken.',
+      },
+      {
+        title: 'The Flea Market',
+        text: 'One late afternoon, he wandered past a secondhand flea market and froze in awe. Among dusty old books sat a mysterious grimoire that looked just like the spellbook illustration from his school library.',
+      },
+      {
+        title: 'A Gift from the Seller',
+        speaker: 'Old Shopkeeper',
+        text: 'When he offered to buy it, the kind elderly seller simply smiled and said, "Take it, it is free." Surprised and deeply grateful, the boy thanked him and hurried straight home.',
+      },
+      {
+        title: 'The Glowing Handprint',
+        text: 'That night in his bedroom, he opened the ancient book to find a softly glowing handprint inside. The moment he pressed his palm against it, a sudden, heavy drowsiness washed over him...',
+      },
+      {
+        title: 'Awakening in Sky Ruins',
+        text: 'When he finally woke up, his bedroom was gone. Floating stone islands stretched across a vast sunlit sky—the magical world he always dreamed of was real. His journey begins now!',
+      },
+    ],
+    dialogueSkipBtn: 'Skip',
+    dialogueHeroName: 'Arif',
+    dialogueBookName: 'Grimoire',
+    dialogueLockedHint: (region) => `Region ${region}`,
+    inGameDialogues: {
+      level1_start: [
+        { speakerKey: 'hero', text: 'Wh-where am I? Floating islands in the sky?! Magic really is real...' },
+        { speakerKey: 'book', text: 'The first seal is broken. Use Fire Magic (J/Z) to defend yourself ahead!' },
+        { speakerKey: 'hero', text: 'I can feel flames in my hands! Alright—let us explore this place!' },
+      ],
+      level2_shield: [
+        { speakerKey: 'book', text: 'Your resolve grows stronger. The second seal awakens—Mana Shield (K/Shift) is yours!' },
+        { speakerKey: 'hero', text: 'A shield of light! Now I feel ready for whatever comes next.' },
+      ],
+      level3_ice: [
+        { speakerKey: 'book', text: 'Welcome to the Mana Sanctuary. The third seal unlocks—Ice Magic (R/Q) is ready!' },
+        { speakerKey: 'hero', text: 'Crisp and powerful! With Fire, Ice, and Shield, nothing can stop me.' },
+      ],
+      boss_stone_golem: [
+        { speakerKey: 'golem', text: 'Bearer of the ancient book... prove you are worthy to cross these ruins!' },
+        { speakerKey: 'hero', text: 'A giant stone golem?! I will not back down!' },
+      ],
+      final_awakening: [
+        { speakerKey: 'book', text: 'The guardian’s defense is cracking! The final two pages of this grimoire finally tremble open...' },
+        { speakerKey: 'book', text: 'Your unyielding faith ignites Final Fire (F), and your calm resolve summons Ice Rain—Frozen Sky (G)!' },
+        { speakerKey: 'hero', text: 'Everything they laughed at became my strength... it is time to finish this!' },
+      ],
+      boss_crystal_archmage: [
+        { speakerKey: 'archmage', text: 'How fascinating... an outsider has rekindled the guardian’s grimoire.' },
+        { speakerKey: 'hero', text: 'You know this book? Then show me your magic!' },
+      ],
+      boss_ember_wyvern: [
+        { speakerKey: 'wyvern', text: 'These skies burn beneath my wings! Do not expect easy passage!' },
+        { speakerKey: 'hero', text: 'A real dragon?! I have to read its attacks carefully.' },
+      ],
+      boss_storm_colossus: [
+        { speakerKey: 'colossus', text: 'Thunder tests every step of the seal bearer. Brace yourself!' },
+        { speakerKey: 'hero', text: 'Lightning everywhere—time to rely on my Mana Shield!' },
+      ],
+      boss_shadow_reaper: [
+        { speakerKey: 'reaper', text: 'That old shopkeeper always picks the most stubborn believers...' },
+        { speakerKey: 'hero', text: 'Wait—you know the old bookseller?! Who are you all, really?!' },
+      ],
+    },
     debugPanelTitle: 'Sprite & Region Lab',
     closeDebugAria: 'Close Inspector Panel',
     modeAuto: 'Auto',

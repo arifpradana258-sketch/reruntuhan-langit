@@ -720,11 +720,13 @@ export interface HudSnapshot {
   iceAttackActive: boolean;
   iceAttackCooldown: number;
   iceAttackMaxCooldown: number;
+  iceUnlocked?: boolean;
   shieldAvailable: boolean;
   shieldActive: boolean;
   shieldRemaining: number;
   shieldCooldown: number;
   shieldMaxCooldown: number;
+  shieldUnlocked?: boolean;
   finalAttackVisible: boolean;
   finalAttackAvailable: boolean;
   finalAttackActive: boolean;
