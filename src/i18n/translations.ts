@@ -56,6 +56,9 @@ export interface TranslationStrings {
   bossPrefix: string;
   bossGolemName: string;
   bossArchmageName: string;
+  bossWyvernName: string;
+  bossColossusName: string;
+  bossReaperName: string;
   bossDefeatedLabel: string;
   // Magic / Mana Levels & Bonus Sanctuary
   magicStatusPrefix: string;
@@ -113,6 +116,17 @@ export interface TranslationStrings {
   shieldActiveBadge: string;
   finalAttackBtn: string;
   finalAttackAria: string;
+  iceRainAttackBtn: string;
+  iceRainAttackAria: string;
+  // Training Arena
+  trainingBtn: string;
+  trainingBadge: string;
+  trainingResetBtn: string;
+  trainingCycleBossBtn: string;
+  trainingExitBtn: string;
+  trainingDummyPrefix: string;
+  trainingDummyName: string;
+  trainingHint: string;
   // Debug Panel
   debugPanelTitle: string;
   closeDebugAria: string;
@@ -171,6 +185,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     bossPrefix: 'BOS',
     bossGolemName: 'GOLEM BATU',
     bossArchmageName: 'ARCHMAGE KRISTAL',
+    bossWyvernName: 'NAGA BARA',
+    bossColossusName: 'KOLOSUS PETIR',
+    bossReaperName: 'MALAIKAT BAYANGAN',
     bossDefeatedLabel: 'TUMBANG',
     magicStatusPrefix: 'Sihir',
     fireMagicShort: 'Api',
@@ -225,8 +242,18 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     shieldBtn: 'Pelindung',
     shieldAria: 'Pelindung / Shield (K atau Shift)',
     shieldActiveBadge: 'PELINDUNG',
-    finalAttackBtn: 'Serangan Akhir',
-    finalAttackAria: 'Serangan Akhir (F atau E)',
+    finalAttackBtn: 'Serangan Akhir (Api)',
+    finalAttackAria: 'Serangan Akhir Api Merah (F)',
+    iceRainAttackBtn: 'Serangan Akhir (Hujan Es)',
+    iceRainAttackAria: 'Serangan Akhir Hujan Es (G)',
+    trainingBtn: 'Latihan',
+    trainingBadge: 'LATIHAN',
+    trainingResetBtn: 'Reset Target',
+    trainingCycleBossBtn: 'Ganti Bos',
+    trainingExitBtn: 'Keluar',
+    trainingDummyPrefix: 'TARGET',
+    trainingDummyName: 'GOLEM LATIHAN',
+    trainingHint: 'Uji semua jurus tanpa batas (F Api · G Hujan Es · R/Q Es · K Pelindung)',
     debugPanelTitle: 'Uji Animasi & Wilayah',
     closeDebugAria: 'Tutup Panel Uji',
     modeAuto: 'Otomatis',
@@ -282,6 +309,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     bossPrefix: 'BOSS',
     bossGolemName: 'STONE GOLEM',
     bossArchmageName: 'CRYSTAL ARCHMAGE',
+    bossWyvernName: 'EMBER WYVERN',
+    bossColossusName: 'STORM COLOSSUS',
+    bossReaperName: 'SHADOW REAPER',
     bossDefeatedLabel: 'DEFEATED',
     magicStatusPrefix: 'Magic',
     fireMagicShort: 'Fire',
@@ -336,8 +366,18 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     shieldBtn: 'Shield',
     shieldAria: 'Protective Shield (K or Shift)',
     shieldActiveBadge: 'SHIELD',
-    finalAttackBtn: 'Final Attack',
-    finalAttackAria: 'Final Attack (F or E)',
+    finalAttackBtn: 'Final Attack (Fire)',
+    finalAttackAria: 'Final Attack Fire (F)',
+    iceRainAttackBtn: 'Final Attack (Ice Rain)',
+    iceRainAttackAria: 'Final Attack Ice Rain (G)',
+    trainingBtn: 'Practice',
+    trainingBadge: 'PRACTICE',
+    trainingResetBtn: 'Reset Target',
+    trainingCycleBossBtn: 'Switch Boss',
+    trainingExitBtn: 'Exit',
+    trainingDummyPrefix: 'DUMMY',
+    trainingDummyName: 'TRAINING GOLEM',
+    trainingHint: 'Test all powers freely (F Fire · G Ice Rain · R/Q Ice · K Shield)',
     debugPanelTitle: 'Sprite & Region Lab',
     closeDebugAria: 'Close Inspector Panel',
     modeAuto: 'Auto',

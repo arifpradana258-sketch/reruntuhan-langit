@@ -40,9 +40,17 @@ export function isBonusLevelNumber(loopNumber: number): boolean {
   return loopNumber >= 3 && loopNumber % 3 === 0 && loopNumber % 5 !== 0;
 }
 
+export const BOSS_ROTATION: readonly BossKind[] = [
+  'stone_golem',
+  'crystal_archmage',
+  'ember_wyvern',
+  'storm_colossus',
+  'shadow_reaper',
+];
+
 export function pickBossKindForLevel(loopNumber: number): BossKind {
   const bossTier = Math.max(1, Math.floor(loopNumber / 5));
-  return bossTier % 2 === 1 ? 'stone_golem' : 'crystal_archmage';
+  return BOSS_ROTATION[(bossTier - 1) % BOSS_ROTATION.length];
 }
 
 export interface LevelBlueprint {
@@ -63,10 +71,79 @@ export interface LevelBlueprint {
   isBossLevel?: boolean;
   bossKind?: BossKind;
   isBonusLevel?: boolean;
+  isTrainingLevel?: boolean;
   arenaMinX?: number;
   arenaMaxX?: number;
   bossSpawnX?: number;
   bossSpawnY?: number;
+}
+
+export function generateTrainingArena(): LevelBlueprint {
+  const arenaW = 1180;
+  const groundY = GROUND_Y;
+  return {
+    biome: 'sunlit_meadow',
+    platforms: [
+      {
+        id: 'training_ground',
+        x: 0,
+        y: groundY,
+        w: arenaW,
+        h: 190,
+        kind: 'ground',
+      },
+      {
+        id: 'training_plat_left',
+        x: 70,
+        y: groundY - 148,
+        w: 170,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      },
+      {
+        id: 'training_plat_right',
+        x: 880,
+        y: groundY - 148,
+        w: 170,
+        h: 32,
+        kind: 'floating',
+        oneWay: true,
+      },
+    ],
+    collectibles: [],
+    hazards: [],
+    checkpoints: [],
+    props: [
+      { x: 95, y: groundY, kind: 'willow_tree', scale: 0.95 },
+      { x: 340, y: groundY, kind: 'rune_pillar', scale: 0.9 },
+      { x: 740, y: groundY, kind: 'rune_pillar', scale: 0.9 },
+      { x: 990, y: groundY, kind: 'sanctuary_altar', scale: 1.0 },
+      { x: 1090, y: groundY, kind: 'willow_tree', scale: 0.95 },
+    ],
+    flowers: [
+      { x: 150, y: groundY, color: 'blue' },
+      { x: 290, y: groundY, color: 'white' },
+      { x: 410, y: groundY, color: 'gold' },
+      { x: 640, y: groundY, color: 'blue' },
+      { x: 820, y: groundY, color: 'white' },
+      { x: 940, y: groundY, color: 'gold' },
+    ],
+    goalX: -9999,
+    goalY: groundY,
+    spawnX: 250,
+    spawnY: groundY,
+    worldWidth: arenaW,
+    layoutSeed: 777,
+    signature: 'TRAINING_ARENA',
+    isBossLevel: true,
+    isTrainingLevel: true,
+    bossKind: 'stone_golem',
+    arenaMinX: 120,
+    arenaMaxX: arenaW - 120,
+    bossSpawnX: 485,
+    bossSpawnY: groundY,
+  };
 }
 
 function createPrng(seed: number) {

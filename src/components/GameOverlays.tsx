@@ -1,4 +1,4 @@
-import { Flame, Snowflake, Sparkles } from 'lucide-react';
+import { Flame, Snowflake, Sparkles, Swords } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { GameState, HudSnapshot, MagicUpgradeKind } from '../types/game';
@@ -21,6 +21,8 @@ interface GameOverlaysProps {
   onResetProgress: () => void;
   onOpenLevelSelect: () => void;
   onUpgradeMagic: (kind: MagicUpgradeKind) => void;
+  onStartTraining: () => void;
+  onExitTraining: () => void;
 }
 
 function PixelCreatorLogoCanvas({ logo }: { logo: HTMLCanvasElement | null }) {
@@ -87,6 +89,8 @@ export function GameOverlays({
   onResetProgress,
   onOpenLevelSelect,
   onUpgradeMagic,
+  onStartTraining,
+  onExitTraining,
 }: GameOverlaysProps) {
   if (gameState === 'PLAYING') return null;
 
@@ -135,6 +139,14 @@ export function GameOverlays({
               className="pixel-btn bg-[#eb9226] px-7 sm:px-8 py-3 sm:py-3.5 font-pixel text-sm sm:text-base uppercase text-[#1b1614] hover:bg-[#ffa93a] whitespace-nowrap shrink-0"
             >
               {t.startGame}
+            </button>
+            <button
+              type="button"
+              onClick={onStartTraining}
+              className="pixel-btn flex items-center gap-1.5 bg-[#0284c7] px-5 sm:px-6 py-3 sm:py-3.5 font-pixel text-xs sm:text-sm uppercase text-[#f0f9ff] hover:bg-[#0ea5e9] whitespace-nowrap shrink-0"
+            >
+              <Swords className="h-4 w-4 text-[#bae6fd]" />
+              {t.trainingBtn}
             </button>
             <button
               type="button"
@@ -253,28 +265,48 @@ export function GameOverlays({
               >
                 {t.resumeGame}
               </button>
-              <button
-                type="button"
-                onClick={onRetryLevel}
-                className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-[#f5ebd3] hover:bg-[#3a445c]"
-              >
-                {t.retryLevelBtn}
-              </button>
-              <button
-                type="button"
-                onClick={onOpenLevelSelect}
-                className="pixel-btn w-full bg-[#334155] py-2.5 font-pixel text-xs text-[#ffd866] hover:bg-[#475569]"
-              >
-                {t.levelSelectBtn}
-                {clearedLevelsCount > 0 ? ` (${clearedLevelsCount})` : ''}
-              </button>
-              <button
-                type="button"
-                onClick={onResetProgress}
-                className="pixel-btn w-full bg-[#7f1d1d] py-2 font-pixel text-xs text-[#fee2e2] hover:bg-[#991b1b]"
-              >
-                {t.resetProgressBtn}
-              </button>
+              {hud.isTrainingArena ? (
+                <button
+                  type="button"
+                  onClick={onExitTraining}
+                  className="pixel-btn w-full bg-[#0284c7] py-2.5 font-pixel text-xs text-[#f0f9ff] hover:bg-[#0ea5e9]"
+                >
+                  {t.trainingExitBtn}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={onStartTraining}
+                    className="pixel-btn flex w-full items-center justify-center gap-1.5 bg-[#0284c7] py-2.5 font-pixel text-xs text-[#f0f9ff] hover:bg-[#0ea5e9]"
+                  >
+                    <Swords className="h-3.5 w-3.5 text-[#bae6fd]" />
+                    {t.trainingBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRetryLevel}
+                    className="pixel-btn w-full bg-[#2d3548] py-2.5 font-pixel text-xs text-[#f5ebd3] hover:bg-[#3a445c]"
+                  >
+                    {t.retryLevelBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenLevelSelect}
+                    className="pixel-btn w-full bg-[#334155] py-2.5 font-pixel text-xs text-[#ffd866] hover:bg-[#475569]"
+                  >
+                    {t.levelSelectBtn}
+                    {clearedLevelsCount > 0 ? ` (${clearedLevelsCount})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onResetProgress}
+                    className="pixel-btn w-full bg-[#7f1d1d] py-2 font-pixel text-xs text-[#fee2e2] hover:bg-[#991b1b]"
+                  >
+                    {t.resetProgressBtn}
+                  </button>
+                </>
+              )}
             </div>
           </>
         )}

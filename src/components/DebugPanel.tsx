@@ -22,6 +22,8 @@ const ANIM_LIST: { key: AnimationName; label: string }[] = [
   { key: 'jongkokJalan', label: 'jongkokJalan' },
   { key: 'serangan', label: 'serangan' },
   { key: 'seranganEs', label: 'seranganEs' },
+  { key: 'finalAttack', label: 'finalAttack' },
+  { key: 'hujanEs', label: 'hujanEs' },
 ];
 
 export function DebugPanel({

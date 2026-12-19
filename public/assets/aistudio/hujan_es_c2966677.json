@@ -1,0 +1,84 @@
+{
+  "meta": { "name": "hujan_es", "facing": "right", "suggestedScale": 1.1, "units": "piksel sprite, sebelum scale; arah dan offset untuk menghadap kanan" },
+  "character": {
+    "image": "hujan_es_karakter.png",
+    "frameWidth": 320,
+    "frameHeight": 256,
+    "pivot": [ 128, 216 ],
+    "loop": false,
+    "next": "idle",
+    "lockInput": true,
+    "invulnerable": true,
+    "sequence": [
+      { "frame": 0, "name": "charge_1", "durationMs": 300 },
+      { "frame": 1, "name": "charge_2", "durationMs": 260 },
+      { "frame": 2, "name": "charge_3", "durationMs": 420 },
+      { "frame": 3, "name": "release_1", "durationMs": 140 },
+      { "frame": 4, "name": "release_2", "durationMs": 140 },
+      { "frame": 5, "name": "release_3", "durationMs": 140 },
+      { "frame": 6, "name": "release_4", "durationMs": 1800 },
+      { "frame": 7, "name": "pulih_1", "durationMs": 260 },
+      { "frame": 8, "name": "pulih_2", "durationMs": 220 },
+      { "frame": 9, "name": "pulih_3", "durationMs": 260 }
+    ],
+    "phases": { "charge": [ 0, 1, 2 ], "release": [ 3, 4, 5, 6 ], "recovery": [ 7, 8, 9 ] },
+    "events": [
+      { "frame": 0, "type": "cameraZoom", "zoom": 1.25, "easeMs": 500 },
+      { "frame": 2, "type": "cameraShake", "durationMs": 250 },
+      { "frame": 3, "type": "startRain", "rain": "hujan_es" },
+      { "frame": 6, "type": "cameraZoom", "zoom": 0.9, "easeMs": 300 },
+      { "frame": 7, "type": "cameraZoom", "zoom": 1.0, "easeMs": 500 }
+    ]
+  },
+  "rain": {
+    "hujan_es": {
+      "durationMs": 2600,
+      "spawnArea": { "xFromPlayer": [ 80, 520 ], "yAboveScreenPx": 60 },
+      "fallSpeed": 520,
+      "angleDeg": -20,
+      "stages": [
+        { "fromMs": 0, "effect": "es_tunggal", "perSecond": 8 },
+        { "fromMs": 700, "effect": "kelompok_kecil", "perSecond": 4 },
+        { "fromMs": 1500, "effect": "hujan_lebat", "perSecond": 1.5 }
+      ],
+      "onGroundHit": {
+        "effect": "benturan_tanah",
+        "durationMs": 350,
+        "leaves": { "effect": "duri_beku", "chance": 0.35, "durationMs": 1800 }
+      },
+      "hitboxes": {
+        "es_tunggal": { "x": -19, "y": -88, "width": 37, "height": 82 },
+        "kelompok_kecil": { "x": -39, "y": -96, "width": 78, "height": 90 },
+        "hujan_lebat": { "x": -75, "y": -132, "width": 149, "height": 126 },
+        "benturan_tanah": { "x": -60, "y": -30, "width": 120, "height": 30 },
+        "duri_beku": { "x": -60, "y": -40, "width": 120, "height": 40 }
+      }
+    }
+  },
+  "effects": {
+    "image": "hujan_es_efek.png",
+    "frameWidth": 256,
+    "frameHeight": 192,
+    "pivot": [ 128, 184 ],
+    "pivotNote": "tengah-bawah; ujung es tunggal = titik jatuh",
+    "frames": [
+      { "index": 0, "x": 0, "y": 0, "width": 256, "height": 192, "name": "es_tunggal", "size": [ 49, 94 ] },
+      { "index": 1, "x": 256, "y": 0, "width": 256, "height": 192, "name": "kelompok_kecil", "size": [ 90, 102 ] },
+      { "index": 2, "x": 512, "y": 0, "width": 256, "height": 192, "name": "hujan_lebat", "size": [ 161, 138 ] },
+      { "index": 3, "x": 768, "y": 0, "width": 256, "height": 192, "name": "benturan_tanah", "size": [ 183, 105 ] },
+      { "index": 4, "x": 1024, "y": 0, "width": 256, "height": 192, "name": "duri_beku", "size": [ 175, 86 ] }
+    ]
+  },
+  "characterFrames": [
+    { "index": 0, "x": 0, "y": 0, "width": 320, "height": 256 },
+    { "index": 1, "x": 320, "y": 0, "width": 320, "height": 256 },
+    { "index": 2, "x": 640, "y": 0, "width": 320, "height": 256 },
+    { "index": 3, "x": 960, "y": 0, "width": 320, "height": 256 },
+    { "index": 4, "x": 1280, "y": 0, "width": 320, "height": 256 },
+    { "index": 5, "x": 0, "y": 256, "width": 320, "height": 256 },
+    { "index": 6, "x": 320, "y": 256, "width": 320, "height": 256 },
+    { "index": 7, "x": 640, "y": 256, "width": 320, "height": 256 },
+    { "index": 8, "x": 960, "y": 256, "width": 320, "height": 256 },
+    { "index": 9, "x": 1280, "y": 256, "width": 320, "height": 256 }
+  ]
+}

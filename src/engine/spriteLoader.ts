@@ -2,12 +2,15 @@ import type {
   AttackFrameDef,
   FinalAttackConfig,
   GolemJsonConfig,
+  HujanEsConfig,
+  HujanEsEffectName,
   IceEffectName,
   JongkokJalanConfig,
   LoadedAttackAssets,
   LoadedCrouchWalkAssets,
   LoadedFinalAttackAssets,
   LoadedGolemAssets,
+  LoadedHujanEsAssets,
   LoadedIceAttackAssets,
   LoadedSpriteAssets,
   SeranganConfig,
@@ -76,6 +79,22 @@ const ES_EFEK_IMAGE_CANDIDATES = [
   resolveAssetUrl('assets/aistudio/es_efek.png'),
   resolveAssetUrl('assets/es_efek.png'),
   resolveAssetUrl('es_efek.png'),
+];
+
+const HUJAN_ES_CONFIG_URL = resolveAssetUrl('assets/aistudio/hujan_es_c2966677.json');
+
+const HUJAN_ES_KARAKTER_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/hujan_es_karakter_fa88500e.png'),
+  resolveAssetUrl('assets/aistudio/hujan_es_karakter.png'),
+  resolveAssetUrl('assets/hujan_es_karakter.png'),
+  resolveAssetUrl('hujan_es_karakter.png'),
+];
+
+const HUJAN_ES_EFEK_IMAGE_CANDIDATES = [
+  resolveAssetUrl('assets/aistudio/hujan_es_efek_207e7cb7.png'),
+  resolveAssetUrl('assets/aistudio/hujan_es_efek.png'),
+  resolveAssetUrl('assets/hujan_es_efek.png'),
+  resolveAssetUrl('hujan_es_efek.png'),
 ];
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -926,6 +945,252 @@ async function loadIceAttackAssets(): Promise<LoadedIceAttackAssets> {
   };
 }
 
+function buildProceduralHujanEsEfekSheet(cfg: HujanEsConfig): HTMLCanvasElement {
+  const frameW = cfg.effects.frameWidth; // 256
+  const frameH = cfg.effects.frameHeight; // 192
+  const [pivX, pivY] = cfg.effects.pivot; // [128, 184]
+  const sheet = document.createElement('canvas');
+  sheet.width = frameW * 5;
+  sheet.height = frameH;
+  const ctx = sheet.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  const snap4 = (n: number) => Math.round(n / 4) * 4;
+
+  const drawFallingLance = (
+    ox: number,
+    oy: number,
+    tipX: number,
+    tipY: number,
+    length: number,
+    width: number,
+    angleDeg = -20,
+  ) => {
+    const rad = (angleDeg * Math.PI) / 180;
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    const steps = Math.max(4, Math.ceil(length / 4));
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const dist = t * length;
+      const cx = snap4(tipX - sinA * dist);
+      const cy = snap4(tipY - cosA * dist);
+      const halfW = Math.max(2, snap4(width * (1 - Math.pow(1 - t, 2)) * 0.5));
+      const leftX = cx - halfW;
+      const spanW = Math.max(4, halfW * 2);
+
+      ctx.fillStyle = '#103960';
+      ctx.fillRect(ox + leftX - 4, oy + cy, spanW + 8, 4);
+
+      ctx.fillStyle = '#3884b0';
+      ctx.fillRect(ox + leftX, oy + cy, spanW, 4);
+
+      const midW = Math.max(4, snap4(spanW * 0.65));
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(ox + leftX, oy + cy, midW, 4);
+
+      const hiW = Math.max(4, snap4(spanW * 0.32));
+      ctx.fillStyle = t < 0.2 ? '#ffffff' : '#e0f2fe';
+      ctx.fillRect(ox + leftX + (t > 0.5 ? 2 : 0), oy + cy, hiW, 4);
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ox + snap4(tipX) - 2, oy + snap4(tipY) - 2, 4, 4);
+  };
+
+  // Frame 0: es_tunggal (x=0)
+  {
+    const ox = 0;
+    const oy = 0;
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
+    ctx.fillRect(ox + pivX + 32, oy + pivY - 96, 6, 6);
+    ctx.fillRect(ox + pivX + 44, oy + pivY - 120, 4, 4);
+    ctx.fillRect(ox + pivX + 22, oy + pivY - 76, 4, 4);
+    drawFallingLance(ox, oy, pivX, pivY, 86, 22, -20);
+  }
+
+  // Frame 1: kelompok_kecil (x=256)
+  {
+    const ox = 256;
+    const oy = 0;
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.4)';
+    ctx.fillRect(ox + pivX - 40, oy + pivY - 110, 8, 8);
+    ctx.fillRect(ox + pivX + 40, oy + pivY - 130, 6, 6);
+    drawFallingLance(ox, oy, pivX - 22, pivY - 14, 72, 18, -18);
+    drawFallingLance(ox, oy, pivX + 4, pivY, 92, 24, -20);
+    drawFallingLance(ox, oy, pivX + 32, pivY - 26, 68, 16, -22);
+  }
+
+  // Frame 2: hujan_lebat (x=512)
+  {
+    const ox = 512;
+    const oy = 0;
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
+    ctx.fillRect(ox + pivX - 60, oy + pivY - 140, 120, 4);
+    ctx.fillRect(ox + pivX - 40, oy + pivY - 110, 100, 4);
+    drawFallingLance(ox, oy, pivX - 52, pivY - 32, 74, 18, -20);
+    drawFallingLance(ox, oy, pivX - 24, pivY - 8, 96, 26, -20);
+    drawFallingLance(ox, oy, pivX + 6, pivY, 114, 30, -20);
+    drawFallingLance(ox, oy, pivX + 38, pivY - 18, 92, 24, -20);
+    drawFallingLance(ox, oy, pivX + 66, pivY - 44, 76, 18, -20);
+  }
+
+  // Frame 3: benturan_tanah (x=768)
+  {
+    const ox = 768;
+    const oy = 0;
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(ox + pivX - 74, oy + pivY - 6, 148, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ox + pivX - 48, oy + pivY - 10, 96, 4);
+
+    const shards: Array<[number, number, number, number]> = [
+      [-62, -26, 14, 20],
+      [-38, -48, 16, 28],
+      [-12, -72, 18, 36],
+      [14, -68, 18, 34],
+      [42, -42, 16, 26],
+      [64, -22, 14, 18],
+      [-20, -28, 12, 16],
+      [22, -26, 12, 16],
+    ];
+    for (const [sx, sy, sw, sh] of shards) {
+      ctx.fillStyle = '#103960';
+      ctx.fillRect(ox + pivX + sx - 2, oy + pivY + sy - 2, sw + 4, sh + 4);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox + pivX + sx, oy + pivY + sy, sw, sh);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(ox + pivX + sx, oy + pivY + sy, Math.max(3, snap4(sw * 0.5)), sh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ox + pivX + sx, oy + pivY + sy, 3, 3);
+    }
+  }
+
+  // Frame 4: duri_beku (x=1024)
+  {
+    const ox = 1024;
+    const oy = 0;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(ox + pivX - 68, oy + pivY - 4, 136, 4);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(ox + pivX - 46, oy + pivY - 6, 92, 2);
+
+    const spikes: Array<[number, number, number, number, number]> = [
+      [-54, 0, 14, -28, -6],
+      [-34, 0, 18, -48, -4],
+      [-12, 0, 22, -68, -2],
+      [12, 0, 20, -58, 2],
+      [36, 0, 16, -42, 4],
+      [54, 0, 12, -26, 6],
+    ];
+
+    for (const [bx, by, bw, bh, tilt] of spikes) {
+      const topY = pivY + bh;
+      const botY = pivY + by;
+      const h = botY - topY;
+      const steps = Math.max(4, Math.ceil(h / 4));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const cy = snap4(botY - t * h);
+        const curW = Math.max(2, snap4(bw * (1 - t * 0.85)));
+        const cx = snap4(pivX + bx + t * tilt);
+        ctx.fillStyle = '#103960';
+        ctx.fillRect(ox + cx - curW - 2, oy + cy, curW * 2 + 4, 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(ox + cx - curW, oy + cy, curW * 2, 4);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillRect(ox + cx - curW, oy + cy, curW, 4);
+        ctx.fillStyle = t > 0.7 ? '#ffffff' : '#f0f9ff';
+        ctx.fillRect(ox + cx - curW, oy + cy, Math.max(2, snap4(curW * 0.4)), 4);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ox + snap4(pivX + bx + tilt) - 1, oy + snap4(topY) - 1, 3, 3);
+    }
+  }
+
+  return sheet;
+}
+
+async function loadIceRainAssets(
+  fallbackIceAttack?: LoadedIceAttackAssets,
+): Promise<LoadedHujanEsAssets> {
+  const cfg = await fetch(HUJAN_ES_CONFIG_URL).then((r) => {
+    if (!r.ok) throw new Error(`Gagal memuat konfigurasi hujan_es: ${r.status}`);
+    return r.json() as Promise<HujanEsConfig>;
+  });
+
+  const charImg = await loadFirstAvailableImage(HUJAN_ES_KARAKTER_IMAGE_CANDIDATES);
+  const efekImg = await loadFirstAvailableImage(HUJAN_ES_EFEK_IMAGE_CANDIDATES);
+  const usingFallbackEffects = !efekImg;
+  const efekSource = efekImg ?? buildProceduralHujanEsEfekSheet(cfg);
+
+  const charFw = cfg.character.frameWidth;
+  const charFh = cfg.character.frameHeight;
+  const [targetPivX, targetPivY] = cfg.character.pivot;
+
+  const characterFrames: HTMLCanvasElement[] = cfg.characterFrames.map((def, idx) => {
+    const fw = def.width || charFw;
+    const fh = def.height || charFh;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      if (charImg) {
+        ctx.drawImage(charImg, def.x, def.y, fw, fh, 0, 0, fw, fh);
+        if (hasOpaqueWhiteCorner(c)) {
+          stripExteriorWhiteBackground(c);
+        }
+      } else if (fallbackIceAttack && fallbackIceAttack.characterFrames.length > 0) {
+        const srcIdx = Math.min(idx, fallbackIceAttack.characterFrames.length - 1);
+        const srcCanvas = fallbackIceAttack.characterFrames[srcIdx];
+        const [srcPivX, srcPivY] = fallbackIceAttack.config.character.pivot;
+        const drawX = Math.round(targetPivX - srcPivX);
+        const drawY = Math.round(targetPivY - srcPivY);
+        ctx.drawImage(srcCanvas, drawX, drawY);
+        // Subtle frost aura ring during charge/release phases
+        if (idx >= 0 && idx <= 6) {
+          ctx.fillStyle = idx <= 2 ? 'rgba(125, 211, 252, 0.25)' : 'rgba(186, 230, 253, 0.35)';
+          const r = 18 + idx * 4;
+          ctx.fillRect(targetPivX - r, targetPivY - 120 - Math.round(r * 0.4), r * 2, 4);
+        }
+      }
+    }
+    return c;
+  });
+
+  const efFw = cfg.effects.frameWidth;
+  const efFh = cfg.effects.frameHeight;
+  const effectFrames = {} as Record<HujanEsEffectName, HTMLCanvasElement>;
+  for (const def of cfg.effects.frames) {
+    const fw = def.width || efFw;
+    const fh = def.height || efFh;
+    const c = document.createElement('canvas');
+    c.width = fw;
+    c.height = fh;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, fw, fh);
+      ctx.drawImage(efekSource, def.x, def.y, fw, fh, 0, 0, fw, fh);
+      if (!usingFallbackEffects && hasOpaqueWhiteCorner(c)) {
+        stripExteriorWhiteBackground(c);
+      }
+    }
+    effectFrames[def.name] = c;
+  }
+
+  return {
+    config: cfg,
+    characterFrames,
+    effectFrames,
+    usingFallbackEffects,
+  };
+}
+
 export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
   const [
     configRes,
@@ -949,6 +1214,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     loadIceAttackAssets(),
     loadCreatorLogoPixelArt(),
   ]);
+  const iceRainAssets = await loadIceRainAssets(iceAttackAssets);
 
   const { frameWidth, frameHeight, animations } = configRes;
   const animNames = Object.keys(animations) as Array<'idle' | 'jalan' | 'lompat' | 'jongkok'>;
@@ -997,6 +1263,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     golem: golemAssets,
     finalAttack: finalAttackAssets,
     iceAttack: iceAttackAssets,
+    iceRain: iceRainAssets,
     creatorLogoCanvas,
   };
 }

@@ -1,7 +1,48 @@
-import { Gamepad2, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Gamepad2, LogOut, Music, Pause, RotateCcw, Swords, Volume2, VolumeX } from 'lucide-react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
-import type { GameState, HudSnapshot } from '../types/game';
+import type { BossKind, GameState, HudSnapshot } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
+
+const BOSS_THEME: Record<
+  BossKind,
+  { badge: string; title: string; bar: string; highlight: string; shadow: string }
+> = {
+  stone_golem: {
+    badge: 'bg-[#c94324]',
+    title: 'text-[#ffd866]',
+    bar: 'bg-[#dc2626]',
+    highlight: 'bg-[#fca5a5]',
+    shadow: 'bg-[#7f1d1d]',
+  },
+  crystal_archmage: {
+    badge: 'bg-[#7c3aed]',
+    title: 'text-[#e9d5ff]',
+    bar: 'bg-[#9333ea]',
+    highlight: 'bg-[#e9d5ff]',
+    shadow: 'bg-[#4c1d95]',
+  },
+  ember_wyvern: {
+    badge: 'bg-[#c2410c]',
+    title: 'text-[#fed7aa]',
+    bar: 'bg-[#ea580c]',
+    highlight: 'bg-[#fde047]',
+    shadow: 'bg-[#7c2d12]',
+  },
+  storm_colossus: {
+    badge: 'bg-[#1d4ed8]',
+    title: 'text-[#fef08a]',
+    bar: 'bg-[#2563eb]',
+    highlight: 'bg-[#fde047]',
+    shadow: 'bg-[#1e3a8a]',
+  },
+  shadow_reaper: {
+    badge: 'bg-[#581c87]',
+    title: 'text-[#5eead4]',
+    bar: 'bg-[#7e22ce]',
+    highlight: 'bg-[#5eead4]',
+    shadow: 'bg-[#3b0764]',
+  },
+};
 
 interface PixelHudProps {
   hud: HudSnapshot;
@@ -16,6 +57,9 @@ interface PixelHudProps {
   onToggleTouch: () => void;
   onTogglePause: () => void;
   onRetryLevel: () => void;
+  onResetTraining?: () => void;
+  onCycleTrainingBoss?: () => void;
+  onExitTraining?: () => void;
 }
 
 export function PixelHud({
@@ -31,6 +75,9 @@ export function PixelHud({
   onToggleTouch,
   onTogglePause,
   onRetryLevel,
+  onResetTraining,
+  onCycleTrainingBoss,
+  onExitTraining,
 }: PixelHudProps) {
   const t = TRANSLATIONS[lang];
   const energyPct = Math.max(0, Math.min(100, (hud.energy / hud.maxEnergy) * 100));
@@ -38,7 +85,7 @@ export function PixelHud({
   const secs = String(hud.elapsedSeconds % 60).padStart(2, '0');
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 sm:p-4 short-landscape:px-3 short-landscape:py-2">
       {/* Top-Left: Pixel Art Status / Energy Bar */}
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5">
@@ -93,33 +140,45 @@ export function PixelHud({
 
         {/* Clean unboxed telemetry line */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2 pl-0.5 font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3] drop-shadow-[0_1.5px_0_rgba(12,16,26,0.95)] whitespace-nowrap">
-          <span className="text-[#ffd866]">
-            {t.regionWord} {hud.loopCount}
-          </span>
-          <span aria-hidden="true" className="text-[#9cc0e3]">
-            ·
-          </span>
-          <span className="text-[#a5f3fc]">
-            {t.scoreLabel} {hud.score}
-          </span>
-          <span aria-hidden="true" className="text-[#9cc0e3]">
-            ·
-          </span>
-          <span>
-            {t.relicsLabel} {hud.relics}/{hud.totalRelics}
-          </span>
-          <span aria-hidden="true" className="text-[#9cc0e3]">
-            ·
-          </span>
-          <span>
-            {t.distanceLabel} {hud.progressPct}%
-          </span>
-          <span aria-hidden="true" className="text-[#9cc0e3]">
-            ·
-          </span>
-          <span>
-            {mins}:{secs}
-          </span>
+          {hud.isTrainingArena ? (
+            <>
+              <span className="text-[#7dd3fc]">{t.trainingBadge}</span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#9cc0e3]">
+                ·
+              </span>
+              <span className="hidden sm:inline text-[#fde68a]">{t.trainingHint}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-[#ffd866]">
+                {t.regionWord} {hud.loopCount}
+              </span>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span className="text-[#a5f3fc]">
+                {t.scoreLabel} {hud.score}
+              </span>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span>
+                {t.relicsLabel} {hud.relics}/{hud.totalRelics}
+              </span>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span>
+                {t.distanceLabel} {hud.progressPct}%
+              </span>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span>
+                {mins}:{secs}
+              </span>
+            </>
+          )}
         </div>
 
         {/* Magic & Mana Level status text */}
@@ -152,14 +211,14 @@ export function PixelHud({
       </div>
 
       {/* Top-Right: Language Switcher & Action Controls */}
-      <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={onToggleMute}
             title={muted ? t.unmuteTitle : t.muteTitle}
             aria-label={muted ? t.unmuteTitle : t.muteTitle}
-            className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#f5ebd3] hover:bg-[#3a445c]"
+            className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548]/75 text-[#f5ebd3] hover:bg-[#3a445c]/90"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -171,8 +230,8 @@ export function PixelHud({
             aria-label={bgmMuted ? t.bgmOffTitle : t.bgmOnTitle}
             className={`pixel-btn relative hidden sm:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center ${
               bgmMuted || muted
-                ? 'bg-[#2d3548] text-slate-400 hover:bg-[#3a445c]'
-                : 'bg-[#364463] text-[#ffd866] hover:bg-[#425378]'
+                ? 'bg-[#2d3548]/75 text-slate-400 hover:bg-[#3a445c]/90'
+                : 'bg-[#364463]/75 text-[#ffd866] hover:bg-[#425378]/90'
             }`}
           >
             <Music className="h-4 w-4" />
@@ -191,8 +250,8 @@ export function PixelHud({
             aria-label={t.touchControlsTitle}
             className={`pixel-btn flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 sm:px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
               showTouchControls
-                ? 'bg-[#3b8c50] text-[#fff8e1]'
-                : 'bg-[#2d3548] text-[#cbd5e1] hover:bg-[#3a445c]'
+                ? 'bg-[#3b8c50]/75 text-[#fff8e1]'
+                : 'bg-[#2d3548]/75 text-[#cbd5e1] hover:bg-[#3a445c]/90'
             }`}
           >
             <Gamepad2 className="h-4 w-4" />
@@ -201,21 +260,56 @@ export function PixelHud({
 
           {gameState === 'PLAYING' || gameState === 'PAUSED' ? (
             <>
-              <button
-                type="button"
-                onClick={onRetryLevel}
-                title={t.retryLevelBtn}
-                aria-label={t.retryLevelBtn}
-                className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#ffd866] hover:bg-[#3a445c]"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
+              {hud.isTrainingArena ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onCycleTrainingBoss}
+                    title={t.trainingCycleBossBtn}
+                    aria-label={t.trainingCycleBossBtn}
+                    className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 sm:px-2.5 bg-[#6d28d9]/85 text-[#f3e8ff] hover:bg-[#7c3aed] text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    <Swords className="h-4 w-4" />
+                    <span className="hidden sm:inline">{t.trainingCycleBossBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onResetTraining}
+                    title={t.trainingResetBtn}
+                    aria-label={t.trainingResetBtn}
+                    className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 sm:px-2.5 bg-[#0369a1]/85 text-[#e0f2fe] hover:bg-[#0284c7] text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span className="hidden sm:inline">{t.trainingResetBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onExitTraining}
+                    title={t.trainingExitBtn}
+                    aria-label={t.trainingExitBtn}
+                    className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 sm:px-2.5 bg-[#991b1b]/85 text-[#fee2e2] hover:bg-[#b91c1c] text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span className="hidden sm:inline">{t.trainingExitBtn}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRetryLevel}
+                  title={t.retryLevelBtn}
+                  aria-label={t.retryLevelBtn}
+                  className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548]/75 text-[#ffd866] hover:bg-[#3a445c]/90"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onTogglePause}
                 title={t.pauseTitle}
                 aria-label={t.pauseTitle}
-                className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548] text-[#f5ebd3] hover:bg-[#3a445c]"
+                className="pixel-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center bg-[#2d3548]/75 text-[#f5ebd3] hover:bg-[#3a445c]/90"
               >
                 <Pause className="h-4 w-4" />
               </button>
@@ -227,62 +321,71 @@ export function PixelHud({
       </div>
 
       {/* Centered Boss HP Bar for every 5th level */}
-      {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (
-        <div className="pointer-events-none fixed inset-x-0 top-[84px] sm:top-[72px] z-10 flex justify-center px-3">
-          <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/90 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={`px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1] ${
-                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#7c3aed]' : 'bg-[#c94324]'
-                  }`}
-                >
-                  {t.bossPrefix}
-                </span>
-                <span
-                  className={`font-pixel text-[9px] sm:text-[10px] tracking-wider ${
-                    hud.boss.kind === 'crystal_archmage' ? 'text-[#e9d5ff]' : 'text-[#ffd866]'
-                  }`}
-                >
-                  {hud.boss.kind === 'crystal_archmage' ? t.bossArchmageName : t.bossGolemName}
+      {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (() => {
+        const theme = BOSS_THEME[hud.boss.kind];
+        const bossName =
+          hud.boss.kind === 'crystal_archmage'
+            ? t.bossArchmageName
+            : hud.boss.kind === 'ember_wyvern'
+              ? t.bossWyvernName
+              : hud.boss.kind === 'storm_colossus'
+                ? t.bossColossusName
+                : hud.boss.kind === 'shadow_reaper'
+                  ? t.bossReaperName
+                  : hud.isTrainingArena
+                    ? t.trainingDummyName
+                    : t.bossGolemName;
+        return (
+          <div className="pointer-events-none fixed inset-x-0 top-[104px] sm:top-[76px] short-landscape:top-[58px] z-10 flex justify-center px-3">
+            <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/80 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1] ${
+                      hud.isTrainingArena && hud.boss.kind === 'stone_golem'
+                        ? 'bg-[#0284c7]'
+                        : theme.badge
+                    }`}
+                  >
+                    {hud.isTrainingArena ? t.trainingDummyPrefix : t.bossPrefix}
+                  </span>
+                  <span
+                    className={`font-pixel text-[9px] sm:text-[10px] tracking-wider ${
+                      hud.isTrainingArena && hud.boss.kind === 'stone_golem'
+                        ? 'text-[#bae6fd]'
+                        : theme.title
+                    }`}
+                  >
+                    {bossName}
+                  </span>
+                </div>
+                <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
+                  {hud.boss.defeated
+                    ? t.bossDefeatedLabel
+                    : `${hud.boss.hp}/${hud.boss.maxHp}`}
                 </span>
               </div>
-              <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
-                {hud.boss.defeated
-                  ? t.bossDefeatedLabel
-                  : `${hud.boss.hp}/${hud.boss.maxHp}`}
-              </span>
-            </div>
-            <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
-              <div
-                className={`relative h-full transition-[width] duration-150 ${
-                  hud.boss.kind === 'crystal_archmage' ? 'bg-[#9333ea]' : 'bg-[#dc2626]'
-                }`}
-                style={{
-                  width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
-                }}
-              >
+              <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
                 <div
-                  className={`h-[2px] w-full ${
-                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#e9d5ff]' : 'bg-[#fca5a5]'
-                  }`}
-                />
-                <div
-                  className={`absolute inset-x-0 bottom-0 h-[2px] ${
-                    hud.boss.kind === 'crystal_archmage' ? 'bg-[#4c1d95]' : 'bg-[#7f1d1d]'
-                  }`}
-                />
-              </div>
-              {/* Pixel bar notches */}
-              <div className="pointer-events-none absolute inset-0 flex justify-evenly">
-                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
-                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
-                <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                  className={`relative h-full transition-[width] duration-150 ${theme.bar}`}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
+                  }}
+                >
+                  <div className={`h-[2px] w-full ${theme.highlight}`} />
+                  <div className={`absolute inset-x-0 bottom-0 h-[2px] ${theme.shadow}`} />
+                </div>
+                {/* Pixel bar notches */}
+                <div className="pointer-events-none absolute inset-0 flex justify-evenly">
+                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
     </div>
   );
 }

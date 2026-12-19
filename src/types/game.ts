@@ -6,7 +6,8 @@ export type AnimationName =
   | 'jongkokJalan'
   | 'serangan'
   | 'seranganEs'
-  | 'finalAttack';
+  | 'finalAttack'
+  | 'hujanEs';
 
 export type BiomeId =
   | 'sunlit_meadow'
@@ -194,7 +195,26 @@ export interface LoadedGolemAssets {
   frames: HTMLCanvasElement[];
 }
 
-export type BossKind = 'stone_golem' | 'crystal_archmage';
+export type BossKind =
+  | 'stone_golem'
+  | 'crystal_archmage'
+  | 'ember_wyvern'
+  | 'storm_colossus'
+  | 'shadow_reaper';
+
+export type BossCastKind =
+  | 'arcane_orb'
+  | 'sky_rain'
+  | 'frost_nova'
+  | 'flame_sweep'
+  | 'dive_dash'
+  | 'meteor_rain'
+  | 'lightning_strikes'
+  | 'volt_orb'
+  | 'surge_slam'
+  | 'scythe_slash'
+  | 'soul_barrage'
+  | 'abyss_rain';
 
 export interface MagicLevels {
   fire: number;
@@ -206,7 +226,20 @@ export type MagicUpgradeKind = 'fire' | 'ice' | 'mana';
 
 export interface BossProjectileEntity {
   id: number;
-  kind: 'laser' | 'boulder' | 'arcane_orb' | 'sky_shard' | 'frost_wave';
+  kind:
+    | 'laser'
+    | 'boulder'
+    | 'arcane_orb'
+    | 'sky_shard'
+    | 'frost_wave'
+    | 'ember_fireball'
+    | 'meteor_shard'
+    | 'lightning_bolt'
+    | 'volt_orb'
+    | 'volt_wave'
+    | 'scythe_wave'
+    | 'soul_orb'
+    | 'abyss_shard';
   x: number;
   y: number;
   vx: number;
@@ -218,6 +251,7 @@ export interface BossProjectileEntity {
 
 export interface SkyWarningEntity {
   id: number;
+  kind?: 'crystal' | 'meteor' | 'lightning' | 'abyss';
   x: number;
   targetY: number;
   timer: number;
@@ -244,7 +278,7 @@ export interface ArchmageRenderState {
   hurtFlashTimer: number;
   chilledTimer: number;
   teleportFlash: number;
-  castKind: 'arcane_orb' | 'sky_rain' | 'frost_nova' | null;
+  castKind: BossCastKind | null;
   defeatTimer?: number;
 }
 
@@ -417,6 +451,124 @@ export interface IceEffectEntity {
   bossHitApplied: boolean;
 }
 
+export type HujanEsEffectName =
+  | 'es_tunggal'
+  | 'kelompok_kecil'
+  | 'hujan_lebat'
+  | 'benturan_tanah'
+  | 'duri_beku';
+
+export interface HujanEsEvent {
+  frame: number;
+  type: 'cameraZoom' | 'cameraShake' | 'startRain';
+  zoom?: number;
+  easeMs?: number;
+  durationMs?: number;
+  rain?: string;
+}
+
+export interface HujanEsStageDef {
+  fromMs: number;
+  effect: 'es_tunggal' | 'kelompok_kecil' | 'hujan_lebat';
+  perSecond: number;
+}
+
+export interface HujanEsRainDef {
+  durationMs: number;
+  spawnArea: {
+    xFromPlayer: [number, number];
+    yAboveScreenPx: number;
+  };
+  fallSpeed: number;
+  angleDeg: number;
+  stages: HujanEsStageDef[];
+  onGroundHit: {
+    effect: 'benturan_tanah';
+    durationMs: number;
+    leaves: {
+      effect: 'duri_beku';
+      chance: number;
+      durationMs: number;
+    };
+  };
+  hitboxes: Record<HujanEsEffectName, GolemBox>;
+}
+
+export interface HujanEsEffectFrameDef {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  name: HujanEsEffectName;
+  size?: [number, number];
+}
+
+export interface HujanEsConfig {
+  meta: {
+    name: string;
+    facing: 'right' | 'left';
+    suggestedScale: number;
+    units?: string;
+  };
+  character: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    loop: boolean;
+    next: string;
+    lockInput: boolean;
+    invulnerable: boolean;
+    sequence: SeranganEsSequenceFrame[];
+    phases?: Record<string, number[]>;
+    events: HujanEsEvent[];
+  };
+  rain: {
+    hujan_es: HujanEsRainDef;
+  };
+  effects: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    pivotNote?: string;
+    frames: HujanEsEffectFrameDef[];
+  };
+  characterFrames: SeranganEsFrameDef[];
+}
+
+export interface LoadedHujanEsAssets {
+  config: HujanEsConfig;
+  characterFrames: HTMLCanvasElement[];
+  effectFrames: Record<HujanEsEffectName, HTMLCanvasElement>;
+  usingFallbackEffects: boolean;
+}
+
+export interface IceRainProjectileEntity {
+  id: number;
+  effect: 'es_tunggal' | 'kelompok_kecil' | 'hujan_lebat';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dir: 1 | -1;
+  hitBoss: boolean;
+  hitHazardIds: string[];
+}
+
+export interface IceRainGroundEntity {
+  id: number;
+  effect: 'benturan_tanah' | 'duri_beku';
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  elapsedMs: number;
+  durationMs: number;
+  hitBoss: boolean;
+  hitHazardIds: string[];
+}
+
 export interface LoadedSpriteAssets {
   config: SpriteConfig;
   frames: Record<'idle' | 'jalan' | 'lompat' | 'jongkok', HTMLCanvasElement[]>;
@@ -426,6 +578,7 @@ export interface LoadedSpriteAssets {
   golem: LoadedGolemAssets;
   finalAttack: LoadedFinalAttackAssets;
   iceAttack: LoadedIceAttackAssets;
+  iceRain: LoadedHujanEsAssets;
   creatorLogoCanvas: HTMLCanvasElement | null;
 }
 
@@ -572,11 +725,16 @@ export interface HudSnapshot {
   shieldRemaining: number;
   shieldCooldown: number;
   shieldMaxCooldown: number;
+  finalAttackVisible: boolean;
   finalAttackAvailable: boolean;
   finalAttackActive: boolean;
+  iceRainVisible: boolean;
+  iceRainAvailable: boolean;
+  iceRainActive: boolean;
   attackLocked: boolean;
   magicLevels: MagicLevels;
   isBonusLevel: boolean;
+  isTrainingArena?: boolean;
   pendingMagicUpgrade: boolean;
   lastUpgradedMagic: MagicUpgradeKind | null;
 }

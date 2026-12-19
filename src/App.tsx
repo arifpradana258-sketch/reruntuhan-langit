@@ -49,11 +49,16 @@ const INITIAL_HUD: HudSnapshot = {
   shieldRemaining: 0,
   shieldCooldown: 0,
   shieldMaxCooldown: 7.5,
+  finalAttackVisible: false,
   finalAttackAvailable: false,
   finalAttackActive: false,
+  iceRainVisible: false,
+  iceRainAvailable: false,
+  iceRainActive: false,
   attackLocked: false,
   magicLevels: { ...DEFAULT_MAGIC_LEVELS },
   isBonusLevel: false,
+  isTrainingArena: false,
   pendingMagicUpgrade: false,
   lastUpgradedMagic: null,
 };
@@ -67,9 +72,7 @@ export default function App() {
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [gameState, setGameState] = useState<GameState>(() =>
-    initialLoaded.hasSavedRun ? 'PLAYING' : 'TITLE_MENU',
-  );
+  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     ...INITIAL_HUD,
     loopCount: initialLoaded.progress.currentLevel,
@@ -115,10 +118,13 @@ export default function App() {
   const detectMobileTouchDevice = () => {
     if (typeof window === 'undefined') return false;
     const isNarrowMobile = window.innerWidth < 768;
+    const hasTouchPoints =
+      navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+    const isShortLandscapeTouch = window.innerHeight <= 540 && hasTouchPoints;
     const hasCoarseNoHover =
       window.matchMedia('(pointer: coarse)').matches &&
       window.matchMedia('(hover: none)').matches;
-    return isNarrowMobile || hasCoarseNoHover;
+    return isNarrowMobile || isShortLandscapeTouch || hasCoarseNoHover;
   };
 
   const [showTouchControls, setShowTouchControls] = useState(detectMobileTouchDevice);
@@ -130,7 +136,11 @@ export default function App() {
       }
     };
     window.addEventListener('resize', syncResponsiveTouchMode);
-    return () => window.removeEventListener('resize', syncResponsiveTouchMode);
+    window.addEventListener('orientationchange', syncResponsiveTouchMode);
+    return () => {
+      window.removeEventListener('resize', syncResponsiveTouchMode);
+      window.removeEventListener('orientationchange', syncResponsiveTouchMode);
+    };
   }, []);
 
   const t = TRANSLATIONS[lang];
@@ -227,7 +237,7 @@ export default function App() {
                 initialLevel: bootProgress.progress.currentLevel,
                 initialHighestLevel: bootProgress.progress.highestLevel,
                 initialScore: bootProgress.progress.score,
-                initialState: 'PLAYING',
+                initialState: 'TITLE_MENU',
                 initialMagicLevels: bootProgress.progress.magicLevels,
               }
             : {
@@ -331,10 +341,18 @@ export default function App() {
         return;
       }
 
-      if ((e.code === 'KeyF' || e.code === 'KeyE') && st === 'PLAYING') {
+      if (e.code === 'KeyF' && st === 'PLAYING') {
         if (engine.canTriggerFinalAttack()) {
           e.preventDefault();
           engine.triggerFinalAttack();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyG' && st === 'PLAYING') {
+        if (engine.canTriggerIceRain()) {
+          e.preventDefault();
+          engine.triggerIceRain();
         }
         return;
       }
@@ -460,6 +478,32 @@ export default function App() {
     engineRef.current?.triggerFinalAttack();
   }, []);
 
+  const handleTriggerIceRain = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.triggerIceRain();
+  }, []);
+
+  const handleStartTraining = useCallback(() => {
+    gameAudio.unlock();
+    setLevelMenuOpen(false);
+    engineRef.current?.startTrainingArena();
+  }, []);
+
+  const handleExitTraining = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.exitTrainingArena();
+  }, []);
+
+  const handleResetTraining = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.resetTrainingTarget();
+  }, []);
+
+  const handleCycleTrainingBoss = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.cycleTrainingBoss();
+  }, []);
+
   const handleNextLevel = useCallback(() => {
     gameAudio.unlock();
     const engine = engineRef.current;
@@ -526,113 +570,83 @@ export default function App() {
           }}
           onTogglePause={handleTogglePause}
           onRetryLevel={handleRetryLevel}
+          onResetTraining={handleResetTraining}
+          onCycleTrainingBoss={handleCycleTrainingBoss}
+          onExitTraining={handleExitTraining}
         />
       )}
 
-      {/* On-Screen Touch Controls (or compact Attack bar on desktop) */}
+      {/* On-Screen Touch Controls (unified translucent thumb-zone layout) */}
       {ready && gameState === 'PLAYING' && showTouchControls ? (
-        <>
-          <TouchControls
-            key={hud.loopCount}
-            lang={lang}
-            attackLocked={hud.attackLocked}
-            onAction={handleTouchAction}
-          />
-          <div className="pointer-events-none fixed right-3 bottom-[86px] sm:right-6 sm:bottom-28 z-25 flex flex-col sm:flex-row items-end gap-2">
-            <button
-              type="button"
-              disabled={!hud.shieldAvailable}
-              aria-label={t.shieldAria}
-              onClick={handleTriggerShield}
-              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0fdfa] transition-opacity whitespace-nowrap shrink-0 ${
-                hud.shieldActive
-                  ? 'border-2 border-[#99f6e4] bg-[#0d9488] shadow-[0_3px_0_#115e59]'
-                  : hud.shieldAvailable
-                    ? 'border-2 border-[#5eead4] bg-[#0f766e] shadow-[0_3px_0_#134e4a] hover:bg-[#0d9488] active:translate-y-0.5'
-                    : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
-              }`}
-            >
-              {!hud.shieldActive && hud.shieldCooldown > 0 && hud.shieldMaxCooldown > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#2dd4bf]/25 transition-[width] duration-100"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, ((hud.shieldMaxCooldown - hud.shieldCooldown) / hud.shieldMaxCooldown) * 100))}%`,
-                  }}
-                />
-              ) : null}
-              <Shield className="relative h-4 w-4 text-[#ccfbf1]" />
-              <span className="relative font-pixel text-[9px] uppercase whitespace-nowrap shrink-0">
-                {t.shieldBtn}
-              </span>
-              {hud.shieldActive ? (
-                <span className="relative font-mono-tabular text-[10px] font-bold text-[#fef08a] whitespace-nowrap">
-                  {hud.shieldRemaining.toFixed(1)}s
-                </span>
-              ) : hud.shieldCooldown > 0 ? (
-                <span className="relative font-mono-tabular text-[10px] font-bold text-[#5eead4] whitespace-nowrap">
-                  {hud.shieldCooldown.toFixed(1)}s
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              type="button"
-              disabled={!hud.iceAttackAvailable}
-              aria-label={t.iceAttackAria}
-              onClick={handleTriggerIceAttack}
-              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-11 items-center gap-1.5 px-3 text-[#f0f9ff] transition-opacity whitespace-nowrap shrink-0 ${
-                hud.iceAttackAvailable
-                  ? 'border-2 border-[#bae6fd] bg-[#0284c7] shadow-[0_3px_0_#0c4a6e] hover:bg-[#0ea5e9] active:translate-y-0.5'
-                  : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
-              }`}
-            >
-              {hud.iceAttackCooldown > 0 && hud.iceAttackMaxCooldown > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#38bdf8]/25 transition-[width] duration-100"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, ((hud.iceAttackMaxCooldown - hud.iceAttackCooldown) / hud.iceAttackMaxCooldown) * 100))}%`,
-                  }}
-                />
-              ) : null}
-              <Snowflake className="relative h-4 w-4 text-[#e0f2fe]" />
-              <span className="relative font-pixel text-[9px] uppercase whitespace-nowrap shrink-0">
-                {t.iceAttackBtn}
-              </span>
-              {hud.iceAttackCooldown > 0 ? (
-                <span className="relative font-mono-tabular text-[10px] font-bold text-[#7dd3fc] whitespace-nowrap">
-                  {hud.iceAttackCooldown.toFixed(1)}s
-                </span>
-              ) : null}
-            </button>
-          </div>
-        </>
+        <TouchControls
+          key={`${hud.loopCount}-${hud.isTrainingArena ? 't' : 'r'}`}
+          lang={lang}
+          attackLocked={hud.attackLocked}
+          shieldAvailable={hud.shieldAvailable}
+          shieldActive={hud.shieldActive}
+          shieldRemaining={hud.shieldRemaining}
+          shieldCooldown={hud.shieldCooldown}
+          shieldMaxCooldown={hud.shieldMaxCooldown}
+          iceAttackAvailable={hud.iceAttackAvailable}
+          iceAttackCooldown={hud.iceAttackCooldown}
+          iceAttackMaxCooldown={hud.iceAttackMaxCooldown}
+          finalAttackVisible={hud.finalAttackVisible}
+          finalAttackAvailable={hud.finalAttackAvailable}
+          onTriggerFinalAttack={handleTriggerFinalAttack}
+          iceRainVisible={hud.iceRainVisible}
+          iceRainAvailable={hud.iceRainAvailable}
+          onTriggerIceRain={handleTriggerIceRain}
+          onAction={handleTouchAction}
+          onTriggerShield={handleTriggerShield}
+          onTriggerIceAttack={handleTriggerIceAttack}
+        />
       ) : null}
 
-      {ready && gameState === 'PLAYING' && hud.finalAttackAvailable ? (
-        <div
-          className={`pointer-events-none fixed z-25 flex px-3 ${
-            showTouchControls
-              ? 'left-2 bottom-[86px] sm:inset-x-0 sm:bottom-28 sm:justify-center'
-              : 'inset-x-0 bottom-5 justify-center'
-          }`}
-        >
-          <button
-            type="button"
-            disabled={hud.attackLocked}
-            aria-label={t.finalAttackAria}
-            onClick={handleTriggerFinalAttack}
-            className="pixel-btn pointer-events-auto flex items-center gap-2 border-2 border-[#fff3b0] bg-[#dc2626] px-4 py-2.5 text-[#fff8e1] shadow-[0_4px_0_#7f1d1d] hover:bg-[#ef4444] active:translate-y-0.5 whitespace-nowrap shrink-0"
-          >
-            <Flame className="h-4 w-4 text-[#ffd866]" />
-            <span className="font-pixel text-[11px] tracking-wide uppercase">
-              {t.finalAttackBtn}
-            </span>
-            <span className="hidden bg-[#7f1d1d]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#fef08a] sm:inline">
-              F / E
-            </span>
-          </button>
+      {ready && gameState === 'PLAYING' && !showTouchControls && (hud.finalAttackVisible || hud.iceRainVisible) ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-25 flex items-center justify-center gap-3 px-3">
+          {hud.finalAttackVisible ? (
+            <button
+              type="button"
+              disabled={!hud.finalAttackAvailable || hud.attackLocked}
+              aria-label={t.finalAttackAria}
+              onClick={handleTriggerFinalAttack}
+              className={`pixel-btn pointer-events-auto flex items-center gap-2 border-2 px-4 py-2.5 whitespace-nowrap shrink-0 transition-opacity ${
+                !hud.finalAttackAvailable || hud.attackLocked
+                  ? 'border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-60 cursor-not-allowed'
+                  : 'border-[#fff3b0] bg-[#dc2626]/85 text-[#fff8e1] shadow-[0_4px_0_#7f1d1d] hover:bg-[#ef4444] active:translate-y-0.5'
+              }`}
+            >
+              <Flame className="h-4 w-4 text-[#ffd866]" />
+              <span className="font-pixel text-[11px] tracking-wide uppercase">
+                {t.finalAttackBtn}
+              </span>
+              <span className="hidden bg-[#7f1d1d]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#fef08a] sm:inline">
+                F
+              </span>
+            </button>
+          ) : null}
+
+          {hud.iceRainVisible ? (
+            <button
+              type="button"
+              disabled={!hud.iceRainAvailable || hud.attackLocked}
+              aria-label={t.iceRainAttackAria}
+              onClick={handleTriggerIceRain}
+              className={`pixel-btn pointer-events-auto flex items-center gap-2 border-2 px-4 py-2.5 whitespace-nowrap shrink-0 transition-opacity ${
+                !hud.iceRainAvailable || hud.attackLocked
+                  ? 'border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-60 cursor-not-allowed'
+                  : 'border-[#bae6fd] bg-[#0284c7]/85 text-[#f0f9ff] shadow-[0_4px_0_#075985] hover:bg-[#0ea5e9] active:translate-y-0.5'
+              }`}
+            >
+              <Snowflake className="h-4 w-4 text-[#bae6fd]" />
+              <span className="font-pixel text-[11px] tracking-wide uppercase">
+                {t.iceRainAttackBtn}
+              </span>
+              <span className="hidden bg-[#0c4a6e]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#bae6fd] sm:inline">
+                G
+              </span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -767,6 +781,8 @@ export default function App() {
           onResetProgress={handleResetProgress}
           onOpenLevelSelect={() => setLevelMenuOpen(true)}
           onUpgradeMagic={handleUpgradeMagic}
+          onStartTraining={handleStartTraining}
+          onExitTraining={handleExitTraining}
         />
       )}
 

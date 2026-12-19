@@ -1316,12 +1316,31 @@ export function drawSkyWarning(
   const sx = Math.round(warn.x - camX);
   const ty = Math.round(warn.targetY);
   const urgent = warn.timer < 0.24 && Math.floor(time * 28) % 2 === 0;
-  ctx.fillStyle = urgent ? 'rgba(244, 114, 182, 0.34)' : 'rgba(56, 189, 248, 0.22)';
+
+  let bandCol = urgent ? 'rgba(244, 114, 182, 0.34)' : 'rgba(56, 189, 248, 0.22)';
+  let lineCol = urgent ? '#f472b6' : '#38bdf8';
+  let capCol = urgent ? '#ffffff' : '#a5f3fc';
+
+  if (warn.kind === 'meteor') {
+    bandCol = urgent ? 'rgba(251, 146, 60, 0.38)' : 'rgba(239, 68, 68, 0.22)';
+    lineCol = urgent ? '#fef08a' : '#f97316';
+    capCol = urgent ? '#ffffff' : '#fde047';
+  } else if (warn.kind === 'lightning') {
+    bandCol = urgent ? 'rgba(254, 240, 138, 0.42)' : 'rgba(56, 189, 248, 0.24)';
+    lineCol = urgent ? '#ffffff' : '#facc15';
+    capCol = urgent ? '#fef08a' : '#7dd3fc';
+  } else if (warn.kind === 'abyss') {
+    bandCol = urgent ? 'rgba(217, 70, 239, 0.36)' : 'rgba(88, 28, 135, 0.28)';
+    lineCol = urgent ? '#f0abfc' : '#a855f7';
+    capCol = urgent ? '#ffffff' : '#e879f9';
+  }
+
+  ctx.fillStyle = bandCol;
   ctx.fillRect(sx - 12, 0, 24, ty);
-  ctx.fillStyle = urgent ? '#f472b6' : '#38bdf8';
+  ctx.fillStyle = lineCol;
   ctx.fillRect(sx - 2, 0, 4, ty);
   // Ground impact reticle
-  ctx.fillStyle = urgent ? '#ffffff' : '#a5f3fc';
+  ctx.fillStyle = capCol;
   ctx.fillRect(sx - 14, ty - 4, 28, 4);
   ctx.fillRect(sx - 8, ty - 8, 16, 4);
 }
@@ -1519,6 +1538,470 @@ export function drawCrystalArchmageBoss(
   ctx.restore();
 }
 
+function drawBossShatterBurst(
+  ctx: CanvasRenderingContext2D,
+  baseSx: number,
+  cy: number,
+  defeatT: number,
+  outerColor: string,
+  innerColor: string,
+  shardColors: readonly [string, string, string],
+) {
+  const p = Math.min(1, (defeatT - 0.85) / 0.65);
+  const alpha = Math.max(0, 1 - p);
+
+  ctx.save();
+  if (p < 0.35) {
+    const flashR = Math.round((1 - p / 0.35) * 48 + 16);
+    ctx.globalAlpha = (1 - p / 0.35) * 0.9;
+    ctx.fillStyle = p < 0.15 ? '#ffffff' : shardColors[2];
+    ctx.fillRect(baseSx - flashR, cy - flashR, flashR * 2, flashR * 2);
+  }
+
+  const outerR = Math.round(28 + p * 124);
+  const innerR = Math.round(16 + p * 86);
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = outerColor;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(baseSx - outerR, cy - outerR, outerR * 2, outerR * 2);
+  ctx.strokeStyle = innerColor;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(baseSx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+  for (let s = 0; s < 12; s++) {
+    const ang = (s * Math.PI * 2) / 12 + 0.22;
+    const dist = 18 + p * (98 + (s % 3) * 34);
+    const fx = Math.round(baseSx + Math.cos(ang) * dist);
+    const fy = Math.round(cy + Math.sin(ang) * dist + p * p * 34);
+    const sz = Math.max(3, Math.round((1 - p * 0.6) * (s % 2 === 0 ? 11 : 7)));
+    ctx.globalAlpha = Math.max(0, 1 - p * 0.9);
+    ctx.fillStyle = shardColors[s % 3];
+    ctx.fillRect(fx - Math.floor(sz / 2), fy - Math.floor(sz / 2), sz, sz);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(fx - 1, fy - 1, 3, 3);
+  }
+  ctx.restore();
+}
+
+export function drawEmberWyvernBoss(
+  ctx: CanvasRenderingContext2D,
+  boss: ArchmageRenderState,
+  camX: number,
+  groundY: number,
+  time: number,
+) {
+  const isDefeat = boss.anim === 'defeat';
+  const defeatT = isDefeat ? (boss.defeatTimer ?? 0) : 0;
+  const shattered = isDefeat && defeatT >= 0.85;
+
+  const baseSx = Math.round(boss.x - camX);
+  const shakeX =
+    isDefeat && !shattered
+      ? Math.round(Math.sin(defeatT * 68) * (2 + Math.min(6, defeatT * 7)))
+      : 0;
+  const sx = baseSx + shakeX;
+  const hover = isDefeat ? 0 : Math.round(Math.sin(time * 4.4) * 8);
+  const sy = Math.round(boss.y + hover);
+  const overloadFlash = isDefeat && !shattered && Math.floor(defeatT * 26) % 2 === 0;
+  const flashing =
+    overloadFlash || (boss.hurtFlashTimer > 0 && Math.floor(time * 30) % 2 === 0);
+  const chilled = boss.chilledTimer > 0;
+  const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+
+  if (!shattered) {
+    ctx.fillStyle = isDefeat ? 'rgba(28, 12, 10, 0.2)' : 'rgba(28, 12, 10, 0.36)';
+    ctx.fillRect(sx - 46, Math.round(groundY) - 4, 92, 7);
+  } else {
+    drawBossShatterBurst(ctx, baseSx, sy - 58, defeatT, '#ef4444', '#facc15', [
+      '#f97316',
+      '#ef4444',
+      '#fef08a',
+    ]);
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (dir === -1) ctx.scale(-1, 1);
+
+  const scaleDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#450a0a';
+  const scaleMid = flashing ? '#fee2e2' : chilled ? '#0e7490' : '#991b1b';
+  const scaleBright = flashing ? '#ffffff' : chilled ? '#38bdf8' : '#dc2626';
+  const bellyGold = flashing ? '#fef9c3' : '#f59e0b';
+  const hornGold = flashing ? '#ffffff' : '#fcd34d';
+  const wingFlap = isDefeat ? 10 : Math.round(Math.sin(time * 10) * 16);
+
+  // Fiery telegraph aura during dive dash / flame sweep / meteor rain
+  if (boss.castKind === 'dive_dash' || boss.castKind === 'flame_sweep' || boss.castKind === 'meteor_rain') {
+    ctx.fillStyle =
+      boss.castKind === 'dive_dash'
+        ? 'rgba(251, 191, 36, 0.28)'
+        : 'rgba(239, 68, 68, 0.28)';
+    ctx.fillRect(-58, -112, 116, 104);
+  }
+
+  // Far dragon wing
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(-38, -116 - wingFlap, 34, 42);
+  ctx.fillStyle = '#7c2d12';
+  ctx.fillRect(-34, -108 - wingFlap, 26, 28);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(-30, -96 - wingFlap, 18, 12);
+
+  // Curled magma tail extending behind
+  const tailWave = isDefeat ? 0 : Math.round(Math.sin(time * 6.5) * 5);
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(-62, -40 + tailWave, 32, 16);
+  ctx.fillRect(-76, -54 + tailWave, 18, 22);
+  ctx.fillStyle = scaleMid;
+  ctx.fillRect(-58, -36 + tailWave, 28, 10);
+  ctx.fillRect(-72, -50 + tailWave, 12, 16);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(-80, -64 + tailWave, 12, 12);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(-77, -61 + tailWave, 6, 6);
+
+  // Armored wyvern torso & glowing magma belly
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(-30, -76, 62, 52);
+  ctx.fillStyle = scaleMid;
+  ctx.fillRect(-26, -72, 54, 44);
+  ctx.fillStyle = scaleBright;
+  ctx.fillRect(-18, -70, 34, 24);
+  ctx.fillStyle = bellyGold;
+  ctx.fillRect(0, -56, 24, 28);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(4, -50, 14, 6);
+  ctx.fillRect(6, -38, 12, 6);
+
+  // Clawed hind & front talons
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(-24, -26, 18, 22);
+  ctx.fillRect(10, -26, 18, 22);
+  ctx.fillStyle = hornGold;
+  ctx.fillRect(-26, -8, 10, 6);
+  ctx.fillRect(18, -8, 14, 6);
+
+  // Near dragon wing (broad bat-like membrane)
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(-54, -104 + wingFlap, 42, 34);
+  ctx.fillRect(-66, -120 + wingFlap, 28, 24);
+  ctx.fillStyle = scaleMid;
+  ctx.fillRect(-48, -98 + wingFlap, 32, 24);
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(-58, -112 + wingFlap, 20, 14);
+  ctx.fillStyle = hornGold;
+  ctx.fillRect(-66, -122 + wingFlap, 8, 8);
+  ctx.fillRect(-40, -104 + wingFlap, 8, 6);
+
+  // Horned dragon neck & head
+  ctx.fillStyle = scaleDark;
+  ctx.fillRect(18, -94, 34, 30);
+  ctx.fillRect(30, -86, 28, 24);
+  ctx.fillStyle = scaleMid;
+  ctx.fillRect(22, -90, 28, 24);
+  ctx.fillRect(34, -82, 22, 16);
+  // Swept-back golden horns
+  ctx.fillStyle = hornGold;
+  ctx.fillRect(10, -104, 18, 8);
+  ctx.fillRect(4, -110, 10, 8);
+  ctx.fillRect(24, -100, 12, 8);
+  // Glowing fiery eye & open jaw ember glow
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(34, -84, 8, 6);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(38, -83, 3, 4);
+  ctx.fillStyle = boss.castKind === 'flame_sweep' ? '#fef08a' : '#f97316';
+  ctx.fillRect(46, -70, 14, boss.castKind === 'flame_sweep' ? 12 : 6);
+
+  if (isDefeat) {
+    ctx.fillStyle = overloadFlash ? '#ffffff' : '#fef08a';
+    ctx.fillRect(-10, -68, 20, 8);
+    ctx.fillRect(-4, -82, 6, 36);
+  }
+
+  ctx.restore();
+}
+
+export function drawStormColossusBoss(
+  ctx: CanvasRenderingContext2D,
+  boss: ArchmageRenderState,
+  camX: number,
+  groundY: number,
+  time: number,
+) {
+  const isDefeat = boss.anim === 'defeat';
+  const defeatT = isDefeat ? (boss.defeatTimer ?? 0) : 0;
+  const shattered = isDefeat && defeatT >= 0.85;
+
+  const baseSx = Math.round(boss.x - camX);
+  const shakeX =
+    isDefeat && !shattered
+      ? Math.round(Math.sin(defeatT * 68) * (2 + Math.min(6, defeatT * 7)))
+      : 0;
+  const sx = baseSx + shakeX;
+  const hover = isDefeat ? 0 : Math.round(Math.sin(time * 2.8) * 6);
+  const sy = Math.round(boss.y + hover);
+  const overloadFlash = isDefeat && !shattered && Math.floor(defeatT * 26) % 2 === 0;
+  const flashing =
+    overloadFlash || (boss.hurtFlashTimer > 0 && Math.floor(time * 30) % 2 === 0);
+  const chilled = boss.chilledTimer > 0;
+  const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+
+  if (!shattered) {
+    ctx.fillStyle = isDefeat ? 'rgba(15, 23, 42, 0.22)' : 'rgba(15, 23, 42, 0.42)';
+    ctx.fillRect(sx - 44, Math.round(groundY) - 4, 88, 7);
+  } else {
+    drawBossShatterBurst(ctx, baseSx, sy - 66, defeatT, '#facc15', '#38bdf8', [
+      '#facc15',
+      '#38bdf8',
+      '#e0f2fe',
+    ]);
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (dir === -1) ctx.scale(-1, 1);
+
+  const armorDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#0f172a';
+  const armorMid = flashing ? '#e0f2fe' : chilled ? '#0e7490' : '#1e3a8a';
+  const armorLight = flashing ? '#ffffff' : chilled ? '#38bdf8' : '#2563eb';
+  const brass = flashing ? '#fef9c3' : '#eab308';
+  const arcGlow = Math.floor(time * 24) % 2 === 0 ? '#fef08a' : '#38bdf8';
+
+  // Electric surge aura
+  if (boss.castKind === 'lightning_strikes' || boss.castKind === 'surge_slam' || boss.castKind === 'volt_orb') {
+    ctx.fillStyle =
+      boss.castKind === 'surge_slam'
+        ? 'rgba(250, 204, 21, 0.26)'
+        : 'rgba(56, 189, 248, 0.24)';
+    ctx.fillRect(-52, -124, 104, 120);
+  }
+
+  // Hovering lower thruster base
+  ctx.fillStyle = armorDark;
+  ctx.fillRect(-26, -34, 52, 24);
+  ctx.fillStyle = armorMid;
+  ctx.fillRect(-20, -30, 40, 16);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-14, -10, 28, 8);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(-8, -4 + (Math.floor(time * 18) % 2) * 3, 16, 6);
+
+  // Broad armored chest & lightning core
+  ctx.fillStyle = armorDark;
+  ctx.fillRect(-38, -88, 76, 56);
+  ctx.fillStyle = armorMid;
+  ctx.fillRect(-34, -84, 68, 48);
+  ctx.fillStyle = armorLight;
+  ctx.fillRect(-24, -80, 48, 22);
+  ctx.fillStyle = brass;
+  ctx.fillRect(-36, -86, 14, 10);
+  ctx.fillRect(22, -86, 14, 10);
+  ctx.fillRect(-22, -46, 44, 8);
+  // Pulsing Storm Core
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-12, -72, 24, 22);
+  ctx.fillStyle = arcGlow;
+  ctx.fillRect(-8, -68, 16, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(-4, -64, 8, 6);
+
+  // Floating heavy gauntlets
+  const fistLift = boss.castKind === 'lightning_strikes' ? -18 : boss.castKind === 'surge_slam' ? 14 : 0;
+  ctx.fillStyle = armorDark;
+  ctx.fillRect(-54, -74 + fistLift, 20, 34);
+  ctx.fillRect(34, -74 + fistLift, 20, 34);
+  ctx.fillStyle = armorLight;
+  ctx.fillRect(-50, -70 + fistLift, 12, 24);
+  ctx.fillRect(38, -70 + fistLift, 12, 24);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-52, -44 + fistLift, 16, 6);
+  ctx.fillRect(36, -44 + fistLift, 16, 6);
+
+  // Crowned helm & glowing visor
+  ctx.fillStyle = armorDark;
+  ctx.fillRect(-18, -114, 36, 28);
+  ctx.fillStyle = armorMid;
+  ctx.fillRect(-14, -110, 28, 22);
+  ctx.fillStyle = brass;
+  ctx.fillRect(-16, -120, 32, 8);
+  ctx.fillRect(-4, -128, 8, 10);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-10, -104, 22, 10);
+  ctx.fillStyle = arcGlow;
+  ctx.fillRect(-6, -102, 16, 6);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(2, -101, 6, 4);
+
+  // Twin orbiting thunder pylons
+  const pylonLift = boss.castKind === 'lightning_strikes' ? -22 : 0;
+  for (const side of [-1, 1] as const) {
+    const px = side * 48;
+    const py = -108 + pylonLift + Math.round(Math.sin(time * 6 + side) * 6);
+    ctx.fillStyle = armorDark;
+    ctx.fillRect(px - 6, py - 14, 12, 28);
+    ctx.fillStyle = brass;
+    ctx.fillRect(px - 4, py - 18, 8, 6);
+    ctx.fillStyle = arcGlow;
+    ctx.fillRect(px - 4, py - 6, 8, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(px - 2, py - 4, 4, 8);
+  }
+
+  // Crackling lightning arc across shoulders
+  if (Math.floor(time * 16) % 2 === 0 || isDefeat) {
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-38, -104 + pylonLift, 16, 3);
+    ctx.fillRect(22, -100 + pylonLift, 16, 3);
+  }
+
+  ctx.restore();
+}
+
+export function drawShadowReaperBoss(
+  ctx: CanvasRenderingContext2D,
+  boss: ArchmageRenderState,
+  camX: number,
+  groundY: number,
+  time: number,
+) {
+  const isDefeat = boss.anim === 'defeat';
+  const defeatT = isDefeat ? (boss.defeatTimer ?? 0) : 0;
+  const shattered = isDefeat && defeatT >= 0.85;
+
+  const baseSx = Math.round(boss.x - camX);
+  const shakeX =
+    isDefeat && !shattered
+      ? Math.round(Math.sin(defeatT * 68) * (2 + Math.min(6, defeatT * 7)))
+      : 0;
+  const sx = baseSx + shakeX;
+  const hover = isDefeat ? 0 : Math.round(Math.sin(time * 3.8) * 9);
+  const sy = Math.round(boss.y + hover);
+  const overloadFlash = isDefeat && !shattered && Math.floor(defeatT * 26) % 2 === 0;
+  const flashing =
+    overloadFlash || (boss.hurtFlashTimer > 0 && Math.floor(time * 30) % 2 === 0);
+  const chilled = boss.chilledTimer > 0;
+  const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+
+  if (!shattered) {
+    ctx.fillStyle = isDefeat ? 'rgba(15, 5, 25, 0.2)' : 'rgba(15, 5, 25, 0.44)';
+    ctx.fillRect(sx - 36, Math.round(groundY) - 4, 72, 7);
+  } else {
+    drawBossShatterBurst(ctx, baseSx, sy - 64, defeatT, '#a855f7', '#2dd4bf', [
+      '#c084fc',
+      '#2dd4bf',
+      '#f5d0fe',
+    ]);
+    return;
+  }
+
+  if (boss.teleportFlash > 0) {
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.42)';
+    ctx.fillRect(sx - 46, sy - 122, 92, 122);
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (dir === -1) ctx.scale(-1, 1);
+
+  const cloakDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#09090b';
+  const cloakMid = flashing ? '#f5d0fe' : chilled ? '#0e7490' : '#2e1065';
+  const cloakEdge = flashing ? '#ffffff' : chilled ? '#38bdf8' : '#7e22ce';
+  const soulEye = isDefeat ? '#f43f5e' : '#2dd4bf';
+
+  // Dark spectral aura
+  ctx.fillStyle =
+    boss.castKind === 'abyss_rain'
+      ? 'rgba(168, 85, 247, 0.34)'
+      : 'rgba(45, 212, 191, 0.16)';
+  ctx.fillRect(-44, -120, 88, 114);
+
+  // Floating shattered violet halo behind hood
+  ctx.fillStyle = '#581c87';
+  ctx.fillRect(-26, -126, 52, 6);
+  ctx.fillRect(-30, -118, 6, 22);
+  ctx.fillRect(24, -118, 6, 22);
+  ctx.fillStyle = '#e879f9';
+  ctx.fillRect(-16, -126, 32, 3);
+
+  // Flowing tattered shadow cloak
+  ctx.fillStyle = cloakDark;
+  ctx.fillRect(-26, -78, 52, 62);
+  ctx.fillRect(-34, -46, 68, 30);
+  ctx.fillStyle = cloakMid;
+  ctx.fillRect(-20, -74, 40, 52);
+  ctx.fillStyle = cloakEdge;
+  ctx.fillRect(-22, -74, 6, 48);
+  ctx.fillRect(16, -74, 6, 48);
+  if (!isDefeat) {
+    const hem = Math.round(Math.sin(time * 8.5) * 4);
+    ctx.fillStyle = cloakDark;
+    ctx.fillRect(-32, -16 + hem, 14, 16);
+    ctx.fillRect(-10, -12 - hem, 20, 18);
+    ctx.fillRect(18, -16 + hem, 14, 16);
+  }
+
+  // Ribbed silver shoulder mantle
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(-34, -82, 68, 14);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(-30, -82, 12, 6);
+  ctx.fillRect(18, -82, 12, 6);
+  ctx.fillRect(-8, -76, 16, 12);
+
+  // Deep hood & piercing spectral eyes
+  ctx.fillStyle = cloakDark;
+  ctx.fillRect(-18, -110, 36, 32);
+  ctx.fillStyle = cloakMid;
+  ctx.fillRect(-14, -106, 28, 24);
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(-10, -98, 22, 16);
+  ctx.fillStyle = soulEye;
+  ctx.fillRect(-4, -93, 6, 4);
+  ctx.fillRect(6, -93, 6, 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(-2, -92, 2, 2);
+  ctx.fillRect(8, -92, 2, 2);
+
+  // Giant Crescent Spectral Scythe
+  ctx.save();
+  const scytheAngle =
+    boss.castKind === 'scythe_slash'
+      ? 0.48
+      : boss.castKind === 'soul_barrage'
+        ? -0.22
+        : -0.06 + Math.sin(time * 3.5) * 0.08;
+  ctx.translate(22, -60);
+  ctx.rotate(scytheAngle);
+  // Long obsidian pole
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-4, -64, 8, 118);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(-2, -64, 3, 114);
+  // Sweeping glowing crescent blade
+  ctx.fillStyle = '#581c87';
+  ctx.fillRect(0, -68, 44, 12);
+  ctx.fillRect(28, -56, 22, 20);
+  ctx.fillRect(36, -36, 14, 16);
+  ctx.fillStyle = '#e879f9';
+  ctx.fillRect(4, -66, 38, 6);
+  ctx.fillRect(34, -56, 14, 16);
+  ctx.fillStyle = '#2dd4bf';
+  ctx.fillRect(8, -60, 28, 3);
+  ctx.fillRect(40, -52, 6, 28);
+  ctx.restore();
+
+  if (isDefeat) {
+    ctx.fillStyle = overloadFlash ? '#ffffff' : '#e879f9';
+    ctx.fillRect(-4, -72, 8, 36);
+    ctx.fillRect(-16, -60, 32, 4);
+  }
+
+  ctx.restore();
+}
+
 export function drawArchmageProjectile(
   ctx: CanvasRenderingContext2D,
   proj: BossProjectileEntity,
@@ -1547,6 +2030,81 @@ export function drawArchmageProjectile(
     ctx.fillRect(sx - 7, sy - 16, 14, 32);
     ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(sx - 3 + proj.dir * 3, sy - 12, 6, 24);
+  } else if (proj.kind === 'ember_fireball') {
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
+    ctx.fillRect(sx - 15, sy - 15, 30, 30);
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(sx - 11 - proj.dir * 4, sy - 10, 22, 20);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(sx - 8, sy - 8, 16, 16);
+    ctx.fillStyle = flash ? '#fef08a' : '#fdba74';
+    ctx.fillRect(sx - 4, sy - 4, 8, 8);
+  } else if (proj.kind === 'meteor_shard') {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+    ctx.fillRect(sx - 14, sy - 24, 28, 44);
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(sx - 10, sy - 16, 20, 28);
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(sx - 7, sy - 12, 14, 22);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(sx - 4, sy - 4, 8, 10);
+  } else if (proj.kind === 'lightning_bolt') {
+    const zig = flash ? -4 : 4;
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    ctx.fillRect(sx - 12, sy - 38, 24, 72);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(sx - 6, sy - 34, 12, 64);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(sx - 4 + zig, sy - 32, 8, 24);
+    ctx.fillRect(sx - 4 - zig, sy - 8, 8, 24);
+    ctx.fillRect(sx - 4 + zig, sy + 14, 8, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 2, sy - 28, 4, 54);
+  } else if (proj.kind === 'volt_orb') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+    ctx.fillRect(sx - 14, sy - 14, 28, 28);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(sx - 10, sy - 10, 20, 20);
+    ctx.fillStyle = flash ? '#fef08a' : '#38bdf8';
+    ctx.fillRect(sx - 7, sy - 7, 14, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 3, sy - 3, 6, 6);
+  } else if (proj.kind === 'volt_wave') {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+    ctx.fillRect(sx - 14, sy - 26, 28, 52);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(sx - 10, sy - 22, 20, 44);
+    ctx.fillStyle = flash ? '#fef08a' : '#38bdf8';
+    ctx.fillRect(sx - 6, sy - 18, 12, 36);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 2 + proj.dir * 2, sy - 12, 4, 24);
+  } else if (proj.kind === 'scythe_wave') {
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.32)';
+    ctx.fillRect(sx - 16, sy - 34, 32, 68);
+    ctx.fillStyle = '#581c87';
+    ctx.fillRect(sx - 10, sy - 30, 20, 60);
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(sx - 5 + proj.dir * 4, sy - 26, 12, 52);
+    ctx.fillStyle = '#2dd4bf';
+    ctx.fillRect(sx - 2 + proj.dir * 7, sy - 20, 6, 40);
+  } else if (proj.kind === 'soul_orb') {
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.32)';
+    ctx.fillRect(sx - 13, sy - 13, 26, 26);
+    ctx.fillStyle = '#581c87';
+    ctx.fillRect(sx - 9, sy - 9, 18, 18);
+    ctx.fillStyle = flash ? '#2dd4bf' : '#e879f9';
+    ctx.fillRect(sx - 6, sy - 6, 12, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 2, sy - 2, 4, 4);
+  } else if (proj.kind === 'abyss_shard') {
+    ctx.fillStyle = 'rgba(88, 28, 135, 0.42)';
+    ctx.fillRect(sx - 12, sy - 26, 24, 50);
+    ctx.fillStyle = '#3b0764';
+    ctx.fillRect(sx - 8, sy - 20, 16, 38);
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(sx - 5, sy - 16, 10, 30);
+    ctx.fillStyle = '#f0abfc';
+    ctx.fillRect(sx - 2, sy - 10, 4, 18);
   } else {
     // 'arcane_orb'
     ctx.fillStyle = 'rgba(139, 92, 246, 0.34)';
