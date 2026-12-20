@@ -4,6 +4,7 @@ import { TRANSLATIONS, type Language } from '../i18n/translations';
 
 export type DialogueSpeakerKey =
   | 'hero'
+  | 'bolt'
   | 'book'
   | 'golem'
   | 'archmage'
@@ -31,6 +32,11 @@ const SPEAKER_STYLE: Record<
     badgeClass: 'bg-gradient-to-r from-[#dc2626] via-[#ef4444] to-[#f97316]',
     iconClass: 'text-[#fef08a]',
     accent: 'text-[#dc2626]',
+  },
+  bolt: {
+    badgeClass: 'bg-gradient-to-r from-[#ca8a04] via-[#eab308] to-[#facc15]',
+    iconClass: 'text-[#fef9c3]',
+    accent: 'text-[#ca8a04]',
   },
   book: {
     badgeClass: 'bg-gradient-to-r from-[#0369a1] via-[#0284c7] to-[#38bdf8]',
@@ -73,6 +79,9 @@ function resolveDialogueAsset(path: string): string {
 
 const ARIF_PORTRAIT_URL = resolveDialogueAsset(
   'assets/aistudio/file_00000000b3748211a3bc54d3d88da9f6_ffcd8557.png',
+);
+const BOLT_PORTRAIT_URL = resolveDialogueAsset(
+  'assets/aistudio/IMG_20261219_233459_fae2c3f1.png',
 );
 
 function removeOuterWhiteBackground(canvas: HTMLCanvasElement) {
@@ -187,8 +196,55 @@ function HeroSpritePortrait({ canvasSource }: { canvasSource: HTMLCanvasElement 
   );
 }
 
+function BoltPortrait() {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const [portraitReady, setPortraitReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!active) return;
+      const canvas = ref.current;
+      if (!canvas) return;
+      const w = Math.max(1, img.naturalWidth);
+      const h = Math.max(1, img.naturalHeight);
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      try {
+        removeOuterWhiteBackground(canvas);
+      } catch {
+        // Keep image as-is if pixel read is blocked
+      }
+      setPortraitReady(true);
+    };
+    img.src = BOLT_PORTRAIT_URL;
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={ref}
+      aria-label="Bolt"
+      className={`pointer-events-none absolute right-2 sm:right-6 bottom-[calc(100%-22px)] z-10 h-28 sm:h-40 w-auto drop-shadow-[0_6px_12px_rgba(15,23,42,0.5)] transition-opacity duration-200 ${
+        portraitReady ? 'opacity-100' : 'opacity-0'
+      }`}
+    />
+  );
+}
+
 function SpeakerEmblem({ speakerKey }: { speakerKey: DialogueSpeakerKey }) {
   switch (speakerKey) {
+    case 'bolt':
+      return <Zap className="h-3.5 w-3.5" />;
     case 'book':
       return <BookOpen className="h-3.5 w-3.5" />;
     case 'golem':
@@ -267,6 +323,7 @@ export function DialogueBox({
 
   const speakerNames: Record<DialogueSpeakerKey, string> = {
     hero: t.dialogueHeroName,
+    bolt: t.dialogueBoltName,
     book: t.dialogueBookName,
     golem: t.bossGolemName,
     archmage: t.bossArchmageName,
@@ -296,6 +353,8 @@ export function DialogueBox({
         {/* Character portrait peeking above the right edge (JRPG VN style) */}
         {activeLine.speakerKey === 'hero' ? (
           <HeroSpritePortrait canvasSource={heroPortraitCanvas} />
+        ) : activeLine.speakerKey === 'bolt' ? (
+          <BoltPortrait />
         ) : (
           <div
             aria-hidden="true"

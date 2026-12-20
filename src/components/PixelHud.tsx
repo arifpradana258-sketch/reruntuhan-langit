@@ -42,6 +42,13 @@ const BOSS_THEME: Record<
     highlight: 'bg-[#5eead4]',
     shadow: 'bg-[#3b0764]',
   },
+  bolt: {
+    badge: 'bg-[#ca8a04]',
+    title: 'text-[#fef08a]',
+    bar: 'bg-[#eab308]',
+    highlight: 'bg-[#fef9c3]',
+    shadow: 'bg-[#854d0e]',
+  },
 };
 
 interface PixelHudProps {
@@ -324,17 +331,19 @@ export function PixelHud({
       {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (() => {
         const theme = BOSS_THEME[hud.boss.kind];
         const bossName =
-          hud.boss.kind === 'crystal_archmage'
-            ? t.bossArchmageName
-            : hud.boss.kind === 'ember_wyvern'
-              ? t.bossWyvernName
-              : hud.boss.kind === 'storm_colossus'
-                ? t.bossColossusName
-                : hud.boss.kind === 'shadow_reaper'
-                  ? t.bossReaperName
-                  : hud.isTrainingArena
-                    ? t.trainingDummyName
-                    : t.bossGolemName;
+          hud.boss.kind === 'bolt'
+            ? t.bossBoltName
+            : hud.boss.kind === 'crystal_archmage'
+              ? t.bossArchmageName
+              : hud.boss.kind === 'ember_wyvern'
+                ? t.bossWyvernName
+                : hud.boss.kind === 'storm_colossus'
+                  ? t.bossColossusName
+                  : hud.boss.kind === 'shadow_reaper'
+                    ? t.bossReaperName
+                    : hud.isTrainingArena
+                      ? t.trainingDummyName
+                      : t.bossGolemName;
         return (
           <div className="pointer-events-none fixed inset-x-0 top-[104px] sm:top-[76px] short-landscape:top-[58px] z-10 flex justify-center px-3">
             <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/80 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
@@ -347,7 +356,11 @@ export function PixelHud({
                         : theme.badge
                     }`}
                   >
-                    {hud.isTrainingArena ? t.trainingDummyPrefix : t.bossPrefix}
+                    {hud.isTrainingArena
+                      ? t.trainingDummyPrefix
+                      : hud.boss.kind === 'bolt'
+                        ? t.rivalPrefix
+                        : t.bossPrefix}
                   </span>
                   <span
                     className={`font-pixel text-[9px] sm:text-[10px] tracking-wider ${

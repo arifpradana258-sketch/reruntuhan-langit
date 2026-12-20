@@ -195,12 +195,37 @@ export interface LoadedGolemAssets {
   frames: HTMLCanvasElement[];
 }
 
+export type BoltAnimName =
+  | 'idle'
+  | 'jalan'
+  | 'lompat'
+  | 'jongkok'
+  | 'lari'
+  | 'pukul'
+  | 'tendang'
+  | 'kedip'
+  | 'serang_beruntun'
+  | 'kalah';
+
+export interface BoltJsonConfig {
+  frameWidth: number;
+  frameHeight: number;
+  pivot: [number, number];
+  animations: Record<BoltAnimName, AnimationDef>;
+}
+
+export interface LoadedBoltAssets {
+  config: BoltJsonConfig;
+  frames: Record<BoltAnimName, HTMLCanvasElement[]>;
+}
+
 export type BossKind =
   | 'stone_golem'
   | 'crystal_archmage'
   | 'ember_wyvern'
   | 'storm_colossus'
-  | 'shadow_reaper';
+  | 'shadow_reaper'
+  | 'bolt';
 
 export type BossCastKind =
   | 'arcane_orb'
@@ -214,7 +239,11 @@ export type BossCastKind =
   | 'surge_slam'
   | 'scythe_slash'
   | 'soul_barrage'
-  | 'abyss_rain';
+  | 'abyss_rain'
+  | 'bolt_pukul'
+  | 'bolt_tendang'
+  | 'bolt_kedip'
+  | 'bolt_combo';
 
 export interface MagicLevels {
   fire: number;
@@ -305,6 +334,7 @@ export interface SavedGameProgress {
   lang: 'id' | 'en';
   clearedLevels: ClearedLevelRecord[];
   magicLevels?: MagicLevels;
+  boltBefriended?: boolean;
 }
 
 export interface FinalAttackPhaseDef {
@@ -579,6 +609,7 @@ export interface LoadedSpriteAssets {
   finalAttack: LoadedFinalAttackAssets;
   iceAttack: LoadedIceAttackAssets;
   iceRain: LoadedHujanEsAssets;
+  bolt: LoadedBoltAssets | null;
   creatorLogoCanvas: HTMLCanvasElement | null;
 }
 
@@ -739,6 +770,13 @@ export interface HudSnapshot {
   isTrainingArena?: boolean;
   pendingMagicUpgrade: boolean;
   lastUpgradedMagic: MagicUpgradeKind | null;
+  boltAssistUnlocked?: boolean;
+  boltAssistAvailable?: boolean;
+  boltAssistActive?: boolean;
+  boltAssistRemaining?: number;
+  boltAssistCooldown?: number;
+  boltAssistMaxCooldown?: number;
+  boltDefeatedHold?: boolean;
 }
 
 export interface DebugSnapshot {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Flame, Shield, Snowflake } from 'lucide-react';
+import { Flame, Shield, Snowflake, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DialogueBox } from './components/DialogueBox';
 import { GameOverlays } from './components/GameOverlays';
@@ -18,6 +18,7 @@ import {
   getSavedProgress,
   resetSavedProgress,
   saveActiveLevelState,
+  saveBoltBefriended,
   saveClearedLevel,
   saveMagicLevels,
   updateLanguageInStorage,
@@ -127,6 +128,14 @@ export default function App() {
   const dialogueOpenRef = useRef(false);
   const seenDialoguesRef = useRef<Set<string>>(new Set());
   const pendingUpgradeRef = useRef(false);
+  const [boltBefriended, setBoltBefriended] = useState(
+    () => initialLoaded.progress.boltBefriended === true,
+  );
+  const boltBefriendedRef = useRef(boltBefriended);
+
+  useEffect(() => {
+    boltBefriendedRef.current = boltBefriended;
+  }, [boltBefriended]);
 
   useEffect(() => {
     pendingUpgradeRef.current = hud.pendingMagicUpgrade;
@@ -169,12 +178,22 @@ export default function App() {
       return true;
     };
 
+    if (hud.boltDefeatedHold) {
+      if (triggerOnce('bolt_defeated')) return;
+    }
     if (hud.boss && (hud.finalAttackVisible || hud.iceRainVisible)) {
       if (triggerOnce('final_awakening')) return;
     }
     if (hud.boss) {
-      const bossKey = `boss_${hud.boss.kind}`;
-      if (triggerOnce(bossKey)) return;
+      if (hud.boss.kind === 'bolt') {
+        if (triggerOnce('bolt_intro')) return;
+      } else {
+        const bossKey = `boss_${hud.boss.kind}`;
+        if (triggerOnce(bossKey)) return;
+        if (boltBefriendedRef.current) {
+          if (triggerOnce('bolt_ally_intro')) return;
+        }
+      }
     }
     if (hud.loopCount === 1) {
       triggerOnce('level1_start');
@@ -189,6 +208,7 @@ export default function App() {
     hud.loopCount,
     hud.isTrainingArena,
     hud.boss,
+    hud.boltDefeatedHold,
     hud.finalAttackVisible,
     hud.iceRainVisible,
     storyOpen,
@@ -313,6 +333,10 @@ export default function App() {
                 saveMagicLevels(nextMagic, langRef.current);
               }
             },
+            onBoltDefeated: () => {
+              saveBoltBefriended(true, langRef.current);
+              setBoltBefriended(true);
+            },
           },
           bootProgress.hasSavedRun
             ? {
@@ -321,9 +345,11 @@ export default function App() {
                 initialScore: bootProgress.progress.score,
                 initialState: 'TITLE_MENU',
                 initialMagicLevels: bootProgress.progress.magicLevels,
+                initialBoltBefriended: bootProgress.progress.boltBefriended === true,
               }
             : {
                 initialMagicLevels: bootProgress.progress.magicLevels,
+                initialBoltBefriended: bootProgress.progress.boltBefriended === true,
               },
         );
         engineRef.current = engine;
@@ -436,6 +462,14 @@ export default function App() {
         if (engine.canTriggerIceRain()) {
           e.preventDefault();
           engine.triggerIceRain();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyB' && st === 'PLAYING') {
+        if (engine.canTriggerBoltAssist()) {
+          e.preventDefault();
+          engine.triggerBoltAssist();
         }
         return;
       }
@@ -557,6 +591,7 @@ export default function App() {
     gameAudio.unlock();
     const fresh = resetSavedProgress(langRef.current);
     resetDialogueSeen();
+    setBoltBefriended(false);
     setClearedLevels(fresh.clearedLevels);
     setLevelMenuOpen(false);
     const engine = engineRef.current;
@@ -596,6 +631,11 @@ export default function App() {
   const handleTriggerIceRain = useCallback(() => {
     gameAudio.unlock();
     engineRef.current?.triggerIceRain();
+  }, []);
+
+  const handleTriggerBoltAssist = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current?.triggerBoltAssist();
   }, []);
 
   const handleStartTraining = useCallback(() => {
@@ -715,6 +755,13 @@ export default function App() {
           iceRainVisible={hud.iceRainVisible}
           iceRainAvailable={hud.iceRainAvailable}
           onTriggerIceRain={handleTriggerIceRain}
+          boltAssistUnlocked={hud.boltAssistUnlocked ?? false}
+          boltAssistAvailable={hud.boltAssistAvailable ?? false}
+          boltAssistActive={hud.boltAssistActive ?? false}
+          boltAssistRemaining={hud.boltAssistRemaining ?? 0}
+          boltAssistCooldown={hud.boltAssistCooldown ?? 0}
+          boltAssistMaxCooldown={hud.boltAssistMaxCooldown ?? 14}
+          onTriggerBoltAssist={handleTriggerBoltAssist}
           onAction={handleTouchAction}
           onTriggerShield={handleTriggerShield}
           onTriggerIceAttack={handleTriggerIceAttack}
@@ -777,6 +824,49 @@ export default function App() {
             </span>
           </div>
           <div className="pointer-events-none fixed right-4 bottom-4 z-20 flex items-center gap-2.5">
+            {hud.boltAssistUnlocked ? (
+            <button
+              type="button"
+              disabled={!hud.boltAssistAvailable}
+              aria-label={t.boltAssistAria}
+              onClick={handleTriggerBoltAssist}
+              className={`pixel-btn pointer-events-auto relative overflow-hidden flex h-10 items-center gap-2 px-3.5 text-xs font-bold whitespace-nowrap shrink-0 transition-opacity ${
+                hud.boltAssistActive
+                  ? 'border-2 border-[#fef08a] bg-[#eab308] text-[#1c1917] shadow-[0_3px_0_#713f12]'
+                  : hud.boltAssistAvailable
+                    ? 'border-2 border-[#fef08a] bg-[#ca8a04]/95 text-[#fef9c3] shadow-[0_3px_0_#713f12] hover:bg-[#eab308] active:translate-y-0.5'
+                    : 'border-2 border-[#475569] bg-[#1e293b]/90 text-slate-300 opacity-75 cursor-not-allowed'
+              }`}
+            >
+              {!hud.boltAssistActive && (hud.boltAssistCooldown ?? 0) > 0 && (hud.boltAssistMaxCooldown ?? 0) > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#facc15]/25 transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (((hud.boltAssistMaxCooldown ?? 14) - (hud.boltAssistCooldown ?? 0)) / (hud.boltAssistMaxCooldown ?? 14)) * 100))}%`,
+                  }}
+                />
+              ) : null}
+              <Zap className="relative h-4 w-4 text-[#fef08a]" />
+              <span className="relative font-pixel text-[10px]">{t.boltAssistBtn}</span>
+              <span
+                className={`relative px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold ${
+                  hud.boltAssistActive
+                    ? 'bg-[#713f12] text-[#fef9c3]'
+                    : (hud.boltAssistCooldown ?? 0) > 0
+                      ? 'bg-[#0f172a]/70 text-[#fde047]'
+                      : 'bg-[#713f12]/80 text-[#fef9c3]'
+                }`}
+              >
+                {hud.boltAssistActive
+                  ? `${(hud.boltAssistRemaining ?? 0).toFixed(1)}s`
+                  : (hud.boltAssistCooldown ?? 0) > 0
+                    ? `${(hud.boltAssistCooldown ?? 0).toFixed(1)}s`
+                    : 'B'}
+              </span>
+            </button>
+            ) : null}
+
             {(hud.shieldUnlocked ?? true) ? (
             <button
               type="button"

@@ -54,11 +54,13 @@ export interface TranslationStrings {
   retryLevelShort: string;
   resetProgressBtn: string;
   bossPrefix: string;
+  rivalPrefix: string;
   bossGolemName: string;
   bossArchmageName: string;
   bossWyvernName: string;
   bossColossusName: string;
   bossReaperName: string;
+  bossBoltName: string;
   bossDefeatedLabel: string;
   // Magic / Mana Levels & Bonus Sanctuary
   magicStatusPrefix: string;
@@ -118,6 +120,8 @@ export interface TranslationStrings {
   finalAttackAria: string;
   iceRainAttackBtn: string;
   iceRainAttackAria: string;
+  boltAssistBtn: string;
+  boltAssistAria: string;
   // Training Arena
   trainingBtn: string;
   trainingBadge: string;
@@ -137,11 +141,12 @@ export interface TranslationStrings {
   // In-game JRPG Dialogue
   dialogueSkipBtn: string;
   dialogueHeroName: string;
+  dialogueBoltName: string;
   dialogueBookName: string;
   dialogueLockedHint: (region: number) => string;
   inGameDialogues: Record<
     string,
-    { speakerKey: 'hero' | 'book' | 'golem' | 'archmage' | 'wyvern' | 'colossus' | 'reaper'; text: string }[]
+    { speakerKey: 'hero' | 'bolt' | 'book' | 'golem' | 'archmage' | 'wyvern' | 'colossus' | 'reaper'; text: string }[]
   >;
   // Debug Panel
   debugPanelTitle: string;
@@ -199,11 +204,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     retryLevelShort: 'Ulang Level',
     resetProgressBtn: 'Reset Progres',
     bossPrefix: 'BOS',
+    rivalPrefix: 'RIVAL',
     bossGolemName: 'GOLEM BATU',
     bossArchmageName: 'ARCHMAGE KRISTAL',
     bossWyvernName: 'NAGA BARA',
     bossColossusName: 'KOLOSUS PETIR',
     bossReaperName: 'MALAIKAT BAYANGAN',
+    bossBoltName: 'BOLT',
     bossDefeatedLabel: 'TUMBANG',
     magicStatusPrefix: 'Sihir',
     fireMagicShort: 'Api',
@@ -262,6 +269,8 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     finalAttackAria: 'Serangan Akhir Api Merah (F)',
     iceRainAttackBtn: 'Serangan Akhir (Hujan Es)',
     iceRainAttackAria: 'Serangan Akhir Hujan Es (G)',
+    boltAssistBtn: 'Bolt',
+    boltAssistAria: 'Panggil Bantuan Bolt (B)',
     trainingBtn: 'Latihan',
     trainingBadge: 'LATIHAN',
     trainingResetBtn: 'Reset Target',
@@ -300,6 +309,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     ],
     dialogueSkipBtn: 'Lewati',
     dialogueHeroName: 'Arif',
+    dialogueBoltName: 'Bolt',
     dialogueBookName: 'Buku Sihir',
     dialogueLockedHint: (region) => `Wilayah ${region}`,
     inGameDialogues: {
@@ -315,6 +325,21 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       level3_ice: [
         { speakerKey: 'book', text: 'Selamat datang di Kuil Mana. Segel ketiga bangkit—Sihir Es (R/Q) siap kamu gunakan!' },
         { speakerKey: 'hero', text: 'Dingin tapi kuat! Dengan Api, Es, dan Pelindung, tak ada yang bisa menghentikanku.' },
+      ],
+      bolt_intro: [
+        { speakerKey: 'bolt', text: 'Hei, berhenti di situ! Anak baru dengan buku kuno... siapa kau sebenarnya?' },
+        { speakerKey: 'hero', text: 'Tunggu—kau juga manusia?! Namaku Arif! Aku baru saja terlempar ke dunia ini.' },
+        { speakerKey: 'bolt', text: 'Heh, semua pencuri reruntuhan selalu bilang begitu. Buktikan dulu lewat pertarungan kalau kau layak!' },
+      ],
+      bolt_defeated: [
+        { speakerKey: 'bolt', text: 'Akh... cepat juga ya kau. Gila, sihir api dan esmu benar-benar bukan main!' },
+        { speakerKey: 'hero', text: 'Kamu baik-baik saja? Aku tidak berniat menyakitimu—aku cuma ingin mencari jalan pulang.' },
+        { speakerKey: 'bolt', text: 'Haha... maaf sudah salah sangka. Aku Bolt. Sepertinya aku terdampar ke sini jauh lebih dulu darimu.' },
+        { speakerKey: 'bolt', text: 'Mulai sekarang aku di pihakmu! Kapan pun butuh sambaran petir tambahan, panggil saja aku (B)!' },
+      ],
+      bolt_ally_intro: [
+        { speakerKey: 'bolt', text: 'Tenang, Arif—aku siap di belakangmu! Tekan tombol Bolt (B) kapan pun kau butuh serangan petir!' },
+        { speakerKey: 'hero', text: 'Mantap, Bolt! Rasanya jauh lebih tenang berjuang bersama teman!' },
       ],
       boss_stone_golem: [
         { speakerKey: 'golem', text: 'Pembawa buku kuno... buktikan kau layak melewati reruntuhan ini!' },
@@ -395,11 +420,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     retryLevelShort: 'Retry Level',
     resetProgressBtn: 'Reset Progress',
     bossPrefix: 'BOSS',
+    rivalPrefix: 'RIVAL',
     bossGolemName: 'STONE GOLEM',
     bossArchmageName: 'CRYSTAL ARCHMAGE',
     bossWyvernName: 'EMBER WYVERN',
     bossColossusName: 'STORM COLOSSUS',
     bossReaperName: 'SHADOW REAPER',
+    bossBoltName: 'BOLT',
     bossDefeatedLabel: 'DEFEATED',
     magicStatusPrefix: 'Magic',
     fireMagicShort: 'Fire',
@@ -458,6 +485,8 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     finalAttackAria: 'Final Attack Fire (F)',
     iceRainAttackBtn: 'Final Attack (Ice Rain)',
     iceRainAttackAria: 'Final Attack Ice Rain (G)',
+    boltAssistBtn: 'Bolt',
+    boltAssistAria: 'Call Bolt Assist (B)',
     trainingBtn: 'Practice',
     trainingBadge: 'PRACTICE',
     trainingResetBtn: 'Reset Target',
@@ -496,6 +525,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     ],
     dialogueSkipBtn: 'Skip',
     dialogueHeroName: 'Arif',
+    dialogueBoltName: 'Bolt',
     dialogueBookName: 'Grimoire',
     dialogueLockedHint: (region) => `Region ${region}`,
     inGameDialogues: {
@@ -511,6 +541,21 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       level3_ice: [
         { speakerKey: 'book', text: 'Welcome to the Mana Sanctuary. The third seal unlocks—Ice Magic (R/Q) is ready!' },
         { speakerKey: 'hero', text: 'Crisp and powerful! With Fire, Ice, and Shield, nothing can stop me.' },
+      ],
+      bolt_intro: [
+        { speakerKey: 'bolt', text: 'Hold it right there! New kid with an ancient book... who are you?' },
+        { speakerKey: 'hero', text: 'Wait—you are human too?! I am Arif! I just got pulled into this world.' },
+        { speakerKey: 'bolt', text: 'Heh, every ruin thief says that. Prove yourself in a duel if you want to pass!' },
+      ],
+      bolt_defeated: [
+        { speakerKey: 'bolt', text: 'Gah... you are fast. Those fire and ice spells are no joke!' },
+        { speakerKey: 'hero', text: 'Are you okay? I never wanted to hurt you—I am just trying to find a way home.' },
+        { speakerKey: 'bolt', text: 'Haha... sorry for jumping to conclusions. Name is Bolt. I ended up here long before you.' },
+        { speakerKey: 'bolt', text: 'Count me in as your ally! Anytime you need extra lightning, call me in (B)!' },
+      ],
+      bolt_ally_intro: [
+        { speakerKey: 'bolt', text: 'Relax, Arif—I have your back! Hit Bolt Assist (B) whenever you want a lightning strike!' },
+        { speakerKey: 'hero', text: 'Awesome, Bolt! Fighting beside a friend feels way better!' },
       ],
       boss_stone_golem: [
         { speakerKey: 'golem', text: 'Bearer of the ancient book... prove you are worthy to cross these ruins!' },

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Flame, Shield, Snowflake } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Flame, Shield, Snowflake, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 
@@ -21,6 +21,13 @@ interface TouchControlsProps {
   iceRainVisible?: boolean;
   iceRainAvailable?: boolean;
   onTriggerIceRain?: () => void;
+  boltAssistUnlocked?: boolean;
+  boltAssistAvailable?: boolean;
+  boltAssistActive?: boolean;
+  boltAssistRemaining?: number;
+  boltAssistCooldown?: number;
+  boltAssistMaxCooldown?: number;
+  onTriggerBoltAssist?: () => void;
   onAction: (action: 'left' | 'right' | 'down' | 'jump' | 'attack', pressed: boolean) => void;
   onTriggerShield: () => void;
   onTriggerIceAttack: () => void;
@@ -45,6 +52,13 @@ export function TouchControls({
   iceRainVisible = false,
   iceRainAvailable = false,
   onTriggerIceRain,
+  boltAssistUnlocked = false,
+  boltAssistAvailable = false,
+  boltAssistActive = false,
+  boltAssistRemaining = 0,
+  boltAssistCooldown = 0,
+  boltAssistMaxCooldown = 14,
+  onTriggerBoltAssist,
   onAction,
   onTriggerShield,
   onTriggerIceAttack,
@@ -58,6 +72,7 @@ export function TouchControls({
     attack: false,
     shield: false,
     ice: false,
+    bolt: false,
     final: false,
     iceRain: false,
   });
@@ -68,11 +83,13 @@ export function TouchControls({
   const skillPointerTriggeredRef = useRef<{
     shield: boolean;
     ice: boolean;
+    bolt: boolean;
     final: boolean;
     iceRain: boolean;
   }>({
     shield: false,
     ice: false,
+    bolt: false,
     final: false,
     iceRain: false,
   });
@@ -170,7 +187,7 @@ export function TouchControls({
   });
 
   const bindSkillTouch = (
-    key: 'shield' | 'ice' | 'final' | 'iceRain',
+    key: 'shield' | 'ice' | 'bolt' | 'final' | 'iceRain',
     available: boolean,
     trigger: () => void,
   ) => ({
@@ -206,6 +223,11 @@ export function TouchControls({
   const iceProgressPct =
     iceAttackCooldown > 0 && iceAttackMaxCooldown > 0
       ? Math.max(0, Math.min(100, ((iceAttackMaxCooldown - iceAttackCooldown) / iceAttackMaxCooldown) * 100))
+      : 0;
+
+  const boltProgressPct =
+    boltAssistCooldown > 0 && boltAssistMaxCooldown > 0
+      ? Math.max(0, Math.min(100, ((boltAssistMaxCooldown - boltAssistCooldown) / boltAssistMaxCooldown) * 100))
       : 0;
 
   return (
@@ -311,9 +333,50 @@ export function TouchControls({
 
         {/* Right Thumb Zone: Compact 2-Row Ergonomic Arc (Skills above Primary Attack & Jump) */}
         <div className="pointer-events-none flex flex-col items-end gap-1.5 sm:gap-2 short-landscape:gap-1.5">
-          {/* Top Row: Shield & Ice Attack */}
-          {shieldUnlocked || iceUnlocked ? (
+          {/* Top Row: Bolt Assist, Shield & Ice Attack */}
+          {shieldUnlocked || iceUnlocked || boltAssistUnlocked ? (
           <div className="pointer-events-auto flex items-center justify-end gap-1 min-[400px]:gap-1.5 sm:gap-2 short-landscape:gap-1.5">
+          {boltAssistUnlocked ? (
+          <button
+            type="button"
+            disabled={!boltAssistAvailable}
+            aria-label={t.boltAssistAria}
+            {...bindSkillTouch('bolt', boltAssistAvailable, () => onTriggerBoltAssist?.())}
+            className={`pixel-touch-btn touch-none select-none relative overflow-hidden flex h-11 min-w-[60px] sm:h-11 sm:min-w-[74px] short-landscape:h-[42px] short-landscape:min-w-[68px] flex-col items-center justify-center gap-0.5 rounded-md px-1.5 sm:px-2.5 whitespace-nowrap shrink-0 ${
+              boltAssistActive
+                ? 'border-[#fef08a]/90 bg-[#ca8a04]/78 text-[#fef9c3]'
+                : boltAssistAvailable
+                  ? pressed.bolt
+                    ? 'border-[#fef9c3]/90 bg-[#eab308]/78 text-[#1c1917] scale-[0.96]'
+                    : 'border-[#fde047]/65 bg-[#ca8a04]/45 text-[#fef9c3]'
+                  : 'border-white/18 bg-[#0f172a]/28 text-slate-200/75 cursor-not-allowed'
+            }`}
+          >
+            {!boltAssistActive && boltProgressPct > 0 ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-[#facc15]/28 transition-[width] duration-100"
+                style={{ width: `${boltProgressPct}%` }}
+              />
+            ) : null}
+            <div className="relative flex items-center gap-1">
+              <Zap className="pixel-touch-shadow h-3.5 w-3.5 text-[#fef08a]" />
+              {boltAssistActive ? (
+                <span className="pixel-touch-shadow font-mono-tabular text-[10px] font-bold text-[#fef9c3] leading-none">
+                  {boltAssistRemaining.toFixed(1)}s
+                </span>
+              ) : boltAssistCooldown > 0 ? (
+                <span className="pixel-touch-shadow font-mono-tabular text-[10px] font-bold text-[#fde047] leading-none">
+                  {boltAssistCooldown.toFixed(0)}s
+                </span>
+              ) : null}
+            </div>
+            <span className="pixel-touch-shadow relative font-pixel text-[7.5px] sm:text-[8px] leading-none uppercase whitespace-nowrap">
+              {t.boltAssistBtn}
+            </span>
+          </button>
+          ) : null}
+
           {shieldUnlocked ? (
           <button
             type="button"

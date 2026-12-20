@@ -1,0 +1,70 @@
+{
+  "frameWidth": 144,
+  "frameHeight": 192,
+  "pivot": [
+    72,
+    188
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "jalan": {
+      "row": 1,
+      "frames": 6,
+      "fps": 12,
+      "loop": true
+    },
+    "lompat": {
+      "row": 2,
+      "frames": 6,
+      "fps": 12,
+      "loop": false
+    },
+    "jongkok": {
+      "row": 3,
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    },
+    "lari": {
+      "row": 4,
+      "frames": 6,
+      "fps": 14,
+      "loop": true
+    },
+    "pukul": {
+      "row": 5,
+      "frames": 5,
+      "fps": 14,
+      "loop": false
+    },
+    "tendang": {
+      "row": 6,
+      "frames": 5,
+      "fps": 12,
+      "loop": false
+    },
+    "kedip": {
+      "row": 7,
+      "frames": 6,
+      "fps": 12,
+      "loop": false
+    },
+    "serang_beruntun": {
+      "row": 8,
+      "frames": 5,
+      "fps": 14,
+      "loop": false
+    },
+    "kalah": {
+      "row": 10,
+      "frames": 4,
+      "fps": 6,
+      "loop": false
+    }
+  }
+}

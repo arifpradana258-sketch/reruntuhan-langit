@@ -40,8 +40,21 @@ export function isBonusLevelNumber(loopNumber: number): boolean {
   return loopNumber >= 3 && loopNumber % 3 === 0 && loopNumber % 5 !== 0;
 }
 
+export function isBoltRivalLevel(loopNumber: number): boolean {
+  return loopNumber === 4;
+}
+
 export const BOSS_ROTATION: readonly BossKind[] = [
   'stone_golem',
+  'crystal_archmage',
+  'ember_wyvern',
+  'storm_colossus',
+  'shadow_reaper',
+];
+
+export const TRAINING_BOSS_ROTATION: readonly BossKind[] = [
+  'stone_golem',
+  'bolt',
   'crystal_archmage',
   'ember_wyvern',
   'storm_colossus',
@@ -574,7 +587,64 @@ function buildLevelWithSeed(
   }
 
   // =========================================================================
-  // BOSS ARENA (every 5th level: 5, 10, 15, ...) — Alternates Stone Golem & Crystal Archmage!
+  // LEVEL 4 SPECIAL RIVAL DUEL: BOLT (Human Lightning Rival -> Future Ally!)
+  // =========================================================================
+  if (isBoltRivalLevel(loopNumber)) {
+    const arenaW = 1320;
+    const groundY = GROUND_Y;
+    const bossPlatforms: Platform[] = [
+      { id: 'bolt_ground', x: 0, y: groundY, w: arenaW, h: 190, kind: 'ground' },
+      { id: 'bolt_plat_l', x: 210, y: groundY - 148, w: 185, h: 32, kind: 'floating', oneWay: true },
+      { id: 'bolt_plat_m', x: 560, y: groundY - 190, w: 200, h: 32, kind: 'floating', oneWay: true },
+      { id: 'bolt_plat_r', x: 925, y: groundY - 148, w: 185, h: 32, kind: 'floating', oneWay: true },
+    ];
+    const bossCollectibles: Collectible[] = [
+      { id: 'bolt_c1', x: 302, y: groundY - 188, kind: 'crystal', collected: false, bobOffset: 0.4 },
+      { id: 'bolt_c2', x: 660, y: groundY - 230, kind: 'rune', collected: false, bobOffset: 1.2 },
+      { id: 'bolt_c3', x: 1017, y: groundY - 188, kind: 'crystal', collected: false, bobOffset: 2.0 },
+    ];
+    const bossProps: WorldProp[] = [
+      { x: 110, y: groundY, kind: 'willow_tree', scale: 0.96 },
+      { x: 430, y: groundY, kind: 'rune_pillar', scale: 0.9 },
+      { x: 660, y: groundY, kind: 'ring_monolith', scale: 0.95 },
+      { x: 890, y: groundY, kind: 'rune_pillar', scale: 0.9 },
+      { x: 1210, y: groundY, kind: 'willow_tree', scale: 0.96 },
+    ];
+    const bossFlowers: FlowerPatch[] = [
+      { x: 160, y: groundY, color: 'gold' },
+      { x: 340, y: groundY, color: 'white' },
+      { x: 520, y: groundY, color: 'gold' },
+      { x: 760, y: groundY, color: 'blue' },
+      { x: 960, y: groundY, color: 'gold' },
+      { x: 1140, y: groundY, color: 'white' },
+    ];
+
+    return {
+      biome: 'golden_sunset',
+      platforms: bossPlatforms,
+      collectibles: bossCollectibles,
+      hazards: [],
+      checkpoints: [],
+      props: bossProps,
+      flowers: bossFlowers,
+      goalX: -9999,
+      goalY: groundY,
+      spawnX: 220,
+      spawnY: groundY,
+      worldWidth: arenaW,
+      layoutSeed: seed,
+      signature: 'BOLT_DUEL',
+      isBossLevel: true,
+      bossKind: 'bolt',
+      arenaMinX: 130,
+      arenaMaxX: arenaW - 130,
+      bossSpawnX: arenaW - 330,
+      bossSpawnY: groundY,
+    };
+  }
+
+  // =========================================================================
+  // BOSS ARENA (every 5th level: 5, 10, 15, ...) — Rotating Ruin Bosses!
   // =========================================================================
   if (loopNumber % 5 === 0) {
     const bossKind = pickBossKindForLevel(loopNumber);

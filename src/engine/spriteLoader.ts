@@ -1,5 +1,7 @@
 import type {
   AttackFrameDef,
+  BoltAnimName,
+  BoltJsonConfig,
   FinalAttackConfig,
   GolemJsonConfig,
   HujanEsConfig,
@@ -7,6 +9,7 @@ import type {
   IceEffectName,
   JongkokJalanConfig,
   LoadedAttackAssets,
+  LoadedBoltAssets,
   LoadedCrouchWalkAssets,
   LoadedFinalAttackAssets,
   LoadedGolemAssets,
@@ -32,6 +35,8 @@ const JONGKOK_JALAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/jongkok_jalan_
 const GOLEM_CONFIG_URL = resolveAssetUrl('assets/aistudio/golem_batu_1989bbc7.json');
 const FINAL_ATTACK_CONFIG_URL = resolveAssetUrl('assets/aistudio/final_attack_c0355db5.json');
 const CREATOR_LOGO_URL = resolveAssetUrl('assets/aistudio/logo_arif_55543f44.png');
+const BOLT_CONFIG_URL = resolveAssetUrl('assets/aistudio/bolt-animasi_efb3026a.json');
+const BOLT_SPRITESHEET_URL = resolveAssetUrl('assets/aistudio/bolt-sprite_83caa417.png');
 
 const SERANGAN_IMAGE_CANDIDATES = [
   resolveAssetUrl('assets/aistudio/serangan_8da44b7e.png'),
@@ -1191,6 +1196,57 @@ async function loadIceRainAssets(
   };
 }
 
+async function loadBoltAssets(): Promise<LoadedBoltAssets | null> {
+  try {
+    const [cfg, sheetImg] = await Promise.all([
+      fetch(BOLT_CONFIG_URL).then((r) => {
+        if (!r.ok) throw new Error(`Gagal memuat bolt-animasi.json: ${r.status}`);
+        return r.json() as Promise<BoltJsonConfig>;
+      }),
+      loadImage(BOLT_SPRITESHEET_URL),
+    ]);
+
+    const { frameWidth, frameHeight, animations } = cfg;
+    const frames = {} as Record<BoltAnimName, HTMLCanvasElement[]>;
+    const names = Object.keys(animations) as BoltAnimName[];
+
+    for (const animName of names) {
+      const def = animations[animName];
+      const list: HTMLCanvasElement[] = [];
+      for (let col = 0; col < def.frames; col++) {
+        const c = document.createElement('canvas');
+        c.width = frameWidth;
+        c.height = frameHeight;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, frameWidth, frameHeight);
+          ctx.drawImage(
+            sheetImg,
+            col * frameWidth,
+            def.row * frameHeight,
+            frameWidth,
+            frameHeight,
+            0,
+            0,
+            frameWidth,
+            frameHeight,
+          );
+          if (hasOpaqueWhiteCorner(c)) {
+            stripExteriorWhiteBackground(c);
+          }
+        }
+        list.push(c);
+      }
+      frames[animName] = list;
+    }
+
+    return { config: cfg, frames };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
   const [
     configRes,
@@ -1200,6 +1256,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     golemAssets,
     finalAttackAssets,
     iceAttackAssets,
+    boltAssets,
     creatorLogoCanvas,
   ] = await Promise.all([
     fetch(CONFIG_URL).then((r) => {
@@ -1212,6 +1269,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     loadGolemAssets(),
     loadFinalAttackAssets(),
     loadIceAttackAssets(),
+    loadBoltAssets(),
     loadCreatorLogoPixelArt(),
   ]);
   const iceRainAssets = await loadIceRainAssets(iceAttackAssets);
@@ -1264,6 +1322,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     finalAttack: finalAttackAssets,
     iceAttack: iceAttackAssets,
     iceRain: iceRainAssets,
+    bolt: boltAssets,
     creatorLogoCanvas,
   };
 }

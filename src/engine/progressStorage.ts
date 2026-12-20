@@ -91,6 +91,7 @@ function createDefaultProgress(lang: Language): SavedGameProgress {
     lang,
     clearedLevels: [],
     magicLevels: { ...DEFAULT_MAGIC_LEVELS },
+    boltBefriended: false,
   };
 }
 
@@ -167,12 +168,14 @@ export function getSavedProgress(): LoadedProgressResult {
     const lang: Language = obj.lang === 'en' ? 'en' : obj.lang === 'id' ? 'id' : fallbackLang;
     const clearedLevels = normalizeRecords(obj.clearedLevels);
     const magicLevels = normalizeMagicLevels(obj.magicLevels);
+    const boltBefriended = obj.boltBefriended === true;
 
     const hasSavedRun =
       currentLevel > 1 ||
       highestLevel > 1 ||
       score > 0 ||
       clearedLevels.length > 0 ||
+      boltBefriended ||
       magicLevels.fire > 1 ||
       magicLevels.ice > 1 ||
       magicLevels.mana > 1;
@@ -184,6 +187,7 @@ export function getSavedProgress(): LoadedProgressResult {
         lang,
         clearedLevels,
         magicLevels,
+        boltBefriended,
       },
       hasSavedRun,
     };
@@ -227,8 +231,23 @@ export function saveClearedLevel(
     lang,
     clearedLevels: nextCleared.sort((a, b) => a.level - b.level),
     magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
+    boltBefriended: progress.boltBefriended === true,
   };
 
+  writeProgress(updated);
+  return updated;
+}
+
+export function saveBoltBefriended(
+  befriended: boolean,
+  lang: Language = getSavedLanguage(),
+): SavedGameProgress {
+  const { progress } = getSavedProgress();
+  const updated: SavedGameProgress = {
+    ...progress,
+    lang,
+    boltBefriended: befriended,
+  };
   writeProgress(updated);
   return updated;
 }
@@ -263,6 +282,7 @@ export function saveActiveLevelState(
     lang,
     clearedLevels: progress.clearedLevels,
     magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
+    boltBefriended: progress.boltBefriended === true,
   };
   writeProgress(updated);
   return updated;

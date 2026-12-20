@@ -1,4 +1,4 @@
-import { Check, MapPin, RotateCcw, Skull, X } from 'lucide-react';
+import { Check, MapPin, RotateCcw, Skull, X, Zap } from 'lucide-react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { ClearedLevelRecord, GameState } from '../types/game';
 
@@ -83,6 +83,7 @@ export function LevelSelectModal({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {clearedLevels.map((record) => {
                 const isBoss = record.level % 5 === 0;
+                const isBoltRival = record.level === 4;
                 const isCurrent = gameState !== 'TITLE_MENU' && record.level === currentLevel;
                 const mins = String(Math.floor(record.bestTimeSeconds / 60)).padStart(2, '0');
                 const secs = String(record.bestTimeSeconds % 60).padStart(2, '0');
@@ -91,9 +92,11 @@ export function LevelSelectModal({
                   <div
                     key={record.level}
                     className={`flex flex-col justify-between border-2 p-3 transition-colors ${
-                      isBoss
-                        ? 'border-[#b91c1c]/80 bg-[#2a171c]/85'
-                        : 'border-[#4f5970] bg-[#1f2638]/90'
+                      isBoltRival
+                        ? 'border-[#eab308]/80 bg-[#2d2511]/85'
+                        : isBoss
+                          ? 'border-[#b91c1c]/80 bg-[#2a171c]/85'
+                          : 'border-[#4f5970] bg-[#1f2638]/90'
                     }`}
                   >
                     <div>
@@ -108,10 +111,16 @@ export function LevelSelectModal({
                       </div>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {isBoltRival ? (
+                          <span className="inline-flex items-center gap-1 bg-[#a16207] px-1.5 py-0.5 font-pixel text-[8px] text-[#fef08a]">
+                            <Zap className="h-2.5 w-2.5" />
+                            {t.rivalPrefix} · {t.bossBoltName}
+                          </span>
+                        ) : null}
                         {isBoss ? (
                           <span className="inline-flex items-center gap-1 bg-[#991b1b] px-1.5 py-0.5 font-pixel text-[8px] text-[#ffd866]">
                             <Skull className="h-2.5 w-2.5" />
-                            {t.bossPrefix} · {t.bossGolemName}
+                            {t.bossPrefix}
                           </span>
                         ) : null}
                         {isCurrent ? (

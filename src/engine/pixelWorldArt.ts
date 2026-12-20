@@ -1420,27 +1420,14 @@ export function drawCrystalArchmageBoss(
     return;
   }
 
-  if (boss.teleportFlash > 0) {
-    ctx.fillStyle = 'rgba(165, 243, 252, 0.45)';
-    ctx.fillRect(sx - 44, sy - 118, 88, 120);
-  }
-
   ctx.save();
   ctx.translate(sx, sy);
   if (dir === -1) {
     ctx.scale(-1, 1);
   }
-
-  // Mystic floating aura (intensifies brightly when about to shatter)
-  const auraColor = isDefeat
-    ? 'rgba(244, 114, 182, 0.42)'
-    : boss.castKind === 'sky_rain'
-      ? 'rgba(232, 121, 249, 0.28)'
-      : boss.castKind === 'frost_nova'
-        ? 'rgba(56, 189, 248, 0.3)'
-        : 'rgba(129, 140, 248, 0.24)';
-  ctx.fillStyle = auraColor;
-  ctx.fillRect(-44, -112, 88, 108);
+  if (boss.teleportFlash > 0) {
+    ctx.globalAlpha = 0.72 + Math.sin(time * 40) * 0.2;
+  }
 
   // Flowing astral cloak / lower robes (bottom up to waist)
   const robeDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#1e1b4b';
@@ -1631,15 +1618,6 @@ export function drawEmberWyvernBoss(
   const hornGold = flashing ? '#ffffff' : '#fcd34d';
   const wingFlap = isDefeat ? 10 : Math.round(Math.sin(time * 10) * 16);
 
-  // Fiery telegraph aura during dive dash / flame sweep / meteor rain
-  if (boss.castKind === 'dive_dash' || boss.castKind === 'flame_sweep' || boss.castKind === 'meteor_rain') {
-    ctx.fillStyle =
-      boss.castKind === 'dive_dash'
-        ? 'rgba(251, 191, 36, 0.28)'
-        : 'rgba(239, 68, 68, 0.28)';
-    ctx.fillRect(-58, -112, 116, 104);
-  }
-
   // Far dragon wing
   ctx.fillStyle = scaleDark;
   ctx.fillRect(-38, -116 - wingFlap, 34, 42);
@@ -1770,15 +1748,6 @@ export function drawStormColossusBoss(
   const brass = flashing ? '#fef9c3' : '#eab308';
   const arcGlow = Math.floor(time * 24) % 2 === 0 ? '#fef08a' : '#38bdf8';
 
-  // Electric surge aura
-  if (boss.castKind === 'lightning_strikes' || boss.castKind === 'surge_slam' || boss.castKind === 'volt_orb') {
-    ctx.fillStyle =
-      boss.castKind === 'surge_slam'
-        ? 'rgba(250, 204, 21, 0.26)'
-        : 'rgba(56, 189, 248, 0.24)';
-    ctx.fillRect(-52, -124, 104, 120);
-  }
-
   // Hovering lower thruster base
   ctx.fillStyle = armorDark;
   ctx.fillRect(-26, -34, 52, 24);
@@ -1897,26 +1866,17 @@ export function drawShadowReaperBoss(
     return;
   }
 
-  if (boss.teleportFlash > 0) {
-    ctx.fillStyle = 'rgba(192, 132, 252, 0.42)';
-    ctx.fillRect(sx - 46, sy - 122, 92, 122);
-  }
-
   ctx.save();
   ctx.translate(sx, sy);
   if (dir === -1) ctx.scale(-1, 1);
+  if (boss.teleportFlash > 0) {
+    ctx.globalAlpha = 0.72 + Math.sin(time * 40) * 0.2;
+  }
 
   const cloakDark = flashing ? '#ffffff' : chilled ? '#164e63' : '#09090b';
   const cloakMid = flashing ? '#f5d0fe' : chilled ? '#0e7490' : '#2e1065';
   const cloakEdge = flashing ? '#ffffff' : chilled ? '#38bdf8' : '#7e22ce';
   const soulEye = isDefeat ? '#f43f5e' : '#2dd4bf';
-
-  // Dark spectral aura
-  ctx.fillStyle =
-    boss.castKind === 'abyss_rain'
-      ? 'rgba(168, 85, 247, 0.34)'
-      : 'rgba(45, 212, 191, 0.16)';
-  ctx.fillRect(-44, -120, 88, 114);
 
   // Floating shattered violet halo behind hood
   ctx.fillStyle = '#581c87';
