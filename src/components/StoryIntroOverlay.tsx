@@ -16,8 +16,17 @@ const STORY_IMAGES = [
   resolveStoryAsset('assets/aistudio/adegan_5_b61fe68f.png'),
 ];
 
+const ENDING_IMAGES = [
+  resolveStoryAsset('assets/aistudio/adegan_1_ending_466c9d30.png'),
+  resolveStoryAsset('assets/aistudio/adegan_2_ending_ab87aa40.png'),
+  resolveStoryAsset('assets/aistudio/adegan_3_ending_38897d98.png'),
+  resolveStoryAsset('assets/aistudio/adegan_4_ending_1c10c3a9.png'),
+  resolveStoryAsset('assets/aistudio/file_0000000008d0821180174b285eab4660_1007c19f.png'),
+];
+
 interface StoryIntroOverlayProps {
   open: boolean;
+  mode?: 'intro' | 'ending';
   lang: Language;
   onComplete: () => void;
   onSkip: () => void;
@@ -25,12 +34,16 @@ interface StoryIntroOverlayProps {
 
 export function StoryIntroOverlay({
   open,
+  mode = 'intro',
   lang,
   onComplete,
   onSkip,
 }: StoryIntroOverlayProps) {
   const t = TRANSLATIONS[lang];
-  const scenes = t.storyScenes;
+  const isEnding = mode === 'ending';
+  const scenes = isEnding ? t.endingScenes : t.storyScenes;
+  const images = isEnding ? ENDING_IMAGES : STORY_IMAGES;
+  const finishLabel = isEnding ? t.endingFinishBtn : t.storyStartBtn;
   const total = scenes.length;
 
   const [sceneIndex, setSceneIndex] = useState(0);
@@ -38,7 +51,7 @@ export function StoryIntroOverlay({
   const [fadingIn, setFadingIn] = useState(true);
 
   const currentScene = scenes[sceneIndex] ?? scenes[0];
-  const currentImage = STORY_IMAGES[sceneIndex] ?? STORY_IMAGES[0];
+  const currentImage = images[sceneIndex] ?? images[0];
   const isTyping = typedCount < currentScene.text.length;
   const isLast = sceneIndex >= total - 1;
 
@@ -144,15 +157,15 @@ export function StoryIntroOverlay({
         </div>
 
         {/* Framed 16:9 pixel-art cutscene illustration */}
-        <button
+          <button
           type="button"
           onClick={handleNext}
-          aria-label={isLast ? t.storyStartBtn : t.storyNextBtn}
+          aria-label={isLast ? finishLabel : t.storyNextBtn}
           className="group relative block w-full overflow-hidden border-2 sm:border-4 border-[#5b6278] bg-[#0f172a] shadow-[0_6px_0_rgba(5,8,15,0.95)] focus:outline-none focus:border-[#ffd866] cursor-pointer"
         >
           <div className="relative aspect-[16/9] max-h-[50vh] w-full overflow-hidden">
             <img
-              key={sceneIndex}
+              key={`${mode}-${sceneIndex}`}
               src={currentImage}
               alt={currentScene.title}
               referrerPolicy="no-referrer"
@@ -160,7 +173,7 @@ export function StoryIntroOverlay({
                 fadingIn ? 'opacity-20' : 'opacity-100'
               }`}
             />
-            {sceneIndex === 3 ? (
+            {(isEnding ? sceneIndex === 1 : sceneIndex === 3) ? (
               <div className="pointer-events-none absolute inset-0 bg-[#38bdf8]/10 animate-pulse" />
             ) : null}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#0b101b]/75 to-transparent" />
@@ -234,7 +247,7 @@ export function StoryIntroOverlay({
                 }`}
               >
                 <span>
-                  {isLast && !isTyping ? t.storyStartBtn : t.storyNextBtn}
+                  {isLast && !isTyping ? finishLabel : t.storyNextBtn}
                 </span>
                 {!isLast || isTyping ? <ChevronRight className="h-3.5 w-3.5" /> : null}
               </button>

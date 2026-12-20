@@ -6,6 +6,7 @@ import {
   TRAINING_BOSS_ROTATION,
   type LevelBlueprint,
 } from './levelData';
+import { FINAL_BOSS_LEVEL } from './progressStorage';
 import {
   createWorldArtBank,
   drawArchmageProjectile,
@@ -28,7 +29,10 @@ import {
 import type {
   AnimationName,
   BiomeId,
+  BoltActiveEffect,
   BoltAnimName,
+  BoltAttackKey,
+  BoltBox,
   BossAnimName,
   BossCastKind,
   BossKind,
@@ -38,10 +42,13 @@ import type {
   DebugSnapshot,
   EnemyProjectileEntity,
   ExplosionEntity,
+  FinalBossAnimName,
+  FinalBossAttackKey,
   FireballEntity,
   GameState,
   GolemBox,
   Hazard,
+  HomeCrystalEntity,
   HudSnapshot,
   HujanEsEffectName,
   IceEffectEntity,
@@ -53,6 +60,7 @@ import type {
   MagicUpgradeKind,
   ManaOrbEntity,
   Particle,
+  Platform,
   SkyWarningEntity,
 } from '../types/game';
 
@@ -73,7 +81,7 @@ const CROUCH_W = 44;
 const CROUCH_H = 90;
 
 export const GOLEM_SCALE = 2.1;
-export const BOLT_SCALE = 0.91;
+export const BOLT_SCALE = 0.84;
 const ICE_ATTACK_COOLDOWN_SEC = 5.0;
 const BOLT_ASSIST_DURATION_SEC = 5.0;
 const BOLT_ASSIST_COOLDOWN_SEC = 14.0;
@@ -112,7 +120,29 @@ interface BossState {
   boltGrounded?: boolean;
   boltDashTargetX?: number;
   boltBlinkCooldown?: number;
+  boltJumpCooldown?: number;
   boltDefeatDialogueSent?: boolean;
+  boltEventsFired?: Set<string>;
+  boltHitCooldowns?: Partial<Record<BoltAttackKey, number>>;
+  // Final Boss (Penyihir Hitam Raksasa) state
+  finalAnim?: FinalBossAnimName;
+  finalSeqIndex?: number;
+  finalSeqElapsedMs?: number;
+  finalPhase?: 1 | 2;
+  finalPhase2Done?: boolean;
+  finalEventsFired?: Set<string>;
+  finalDecisionCooldown?: number;
+  finalLastAttack?: FinalBossAttackKey | null;
+  finalHitCooldowns?: Record<string, number>;
+  finalWalkTargetX?: number;
+  finalActiveEffects?: Array<{
+    name: string;
+    x: number;
+    y: number;
+    facing: 'right' | 'left';
+    timer: number;
+    maxTimer: number;
+  }>;
 }
 
 export interface EngineCallbacks {
@@ -122,6 +152,8 @@ export interface EngineCallbacks {
   onLevelCleared?: (record: ClearedLevelRecord) => void;
   onMagicUpgrade?: (magicLevels: MagicLevels) => void;
   onBoltDefeated?: () => void;
+  onFinalBossPhase2?: () => void;
+  onHomeCrystalCollected?: () => void;
 }
 
 export interface EngineInitOptions {
@@ -252,15 +284,58 @@ export class GameEngine {
   private boltAssistX = 0;
   private boltAssistY = 0;
   private boltAssistDir: 1 | -1 = 1;
-  private boltAssistAnim: BoltAnimName = 'lari';
+  private boltAssistVy = 0;
+  private boltAssistGrounded = true;
+  private boltAssistDropThroughTimer = 0;
+  private boltAssistMoving = false;
+  private boltAssistAnim: BoltAnimName = 'run';
   private boltAssistFramePos = 0;
   private boltAssistFrameElapsedMs = 0;
+  private boltAssistEventsFired = new Set<string>();
   private boltAssistState: 'chase' | 'attack' | 'follow' = 'chase';
   private boltAssistPhaseTimer = 0;
   private boltAssistAttackIndex = 0;
   private boltAssistAttackHitDone = false;
   private boltAssistSecondHitDone = false;
+  private boltAssistDecisionTimer = 0;
+  private boltAssistJumpCooldown = 0;
+  private boltAssistGoalX = 0;
+  private boltAssistGoalY = GROUND_Y;
+  private boltAssistPlayerAnchorX = 0;
+  private boltAssistPlayerAnchorY = GROUND_Y;
+  private boltAssistFlankSide: 1 | -1 = -1;
+  private boltAssistIdleScanTimer = 1.6;
+  private boltAssistStuckTimer = 0;
+  private boltAssistLastX = 0;
   private boltDefeatedHold = false;
+  // Level 26 Autonomous Bolt Companion AI state
+  private boltCompActive = false;
+  private boltCompX = 180;
+  private boltCompY = GROUND_Y;
+  private boltCompVy = 0;
+  private boltCompDir: 1 | -1 = 1;
+  private boltCompGrounded = true;
+  private boltCompAnim: BoltAnimName = 'idle';
+  private boltCompFramePos = 0;
+  private boltCompFrameElapsedMs = 0;
+  private boltCompEventsFired = new Set<string>();
+  private boltCompTargetPlatIdx = -1; // -1 = ground, 0..2 = floating platforms
+  private boltCompDecisionTimer = 0.25;
+  private boltCompDropThroughTimer = 0;
+  private boltCompStuckTimer = 0;
+  private boltCompLastX = 180;
+  private boltCompAttackCd = 0.35;
+  private boltCompAttackTimer = 0;
+  private boltCompAttackHitDone = false;
+  private boltCompSecondHitDone = false;
+  private boltCompAttackKind: 'rapid_strike' | 'thunder_blink' = 'rapid_strike';
+  private boltCompBlinkCd = 0;
+  private boltCompBossHitCooldown = 0;
+  private boltCompDashFxTimer = 0;
+  private boltActiveEffects: BoltActiveEffect[] = [];
+  // Final Boss Kristal Pulang ending state
+  private homeCrystal: HomeCrystalEntity | null = null;
+  private finalBossEndingHold = false;
   private lightningBolts: Array<{
     x1: number;
     y1: number;
@@ -271,7 +346,7 @@ export class GameEngine {
     seed: number;
   }> = [];
 
-  // Boss (Stone Golem / Crystal Archmage every 5th level) & Drops
+  // Boss (Stone Golem / Crystal Archmage / Final Boss) & Drops
   private boss: BossState | null = null;
   private bossProjectiles: BossProjectileEntity[] = [];
   private skyWarnings: SkyWarningEntity[] = [];
@@ -559,8 +634,13 @@ export class GameEngine {
     const nextKind = TRAINING_BOSS_ROTATION[(idx + 1) % TRAINING_BOSS_ROTATION.length];
     const baseGroundY = this.level.bossSpawnY ?? GROUND_Y;
     const spawnY =
-      nextKind === 'stone_golem' || nextKind === 'bolt' ? baseGroundY : baseGroundY - 96;
+      nextKind === 'stone_golem' || nextKind === 'bolt'
+        ? baseGroundY
+        : nextKind === 'final_boss'
+          ? baseGroundY - 72
+          : baseGroundY - 96;
     const spawnX = this.level.bossSpawnX ?? 485;
+    const trainingHp = nextKind === 'final_boss' ? 1250 : 800;
 
     this.boss.kind = nextKind;
     this.boss.x = spawnX;
@@ -568,8 +648,8 @@ export class GameEngine {
     this.boss.archTargetX = spawnX;
     this.boss.archTargetY = spawnY;
     this.boss.vx = 0;
-    this.boss.hp = 800;
-    this.boss.maxHp = 800;
+    this.boss.hp = trainingHp;
+    this.boss.maxHp = trainingHp;
     this.boss.hurtFlashTimer = 0;
     this.boss.chilledTimer = 0;
     this.boss.teleportFlash = 0.25;
@@ -581,10 +661,28 @@ export class GameEngine {
     this.boss.boltVy = 0;
     this.boss.boltGrounded = true;
     this.boss.boltDefeatDialogueSent = false;
+    this.boss.finalAnim = 'idle';
+    this.boss.finalSeqIndex = 0;
+    this.boss.finalSeqElapsedMs = 0;
+    this.boss.finalPhase = 1;
+    this.boss.finalPhase2Done = false;
+    this.boss.finalEventsFired = new Set();
+    this.boss.finalDecisionCooldown = 0.9;
+    this.boss.finalLastAttack = null;
+    this.boss.finalHitCooldowns = {};
+    this.boss.finalActiveEffects = [];
+    this.boss.finalWalkTargetX = spawnX;
+    this.homeCrystal = null;
+    this.finalBossEndingHold = false;
     this.bossProjectiles = [];
     this.skyWarnings = [];
     this.setBossAnim(this.boss, 'idle');
-    this.spawnDustBurst(spawnX, spawnY - 56, 24, nextKind === 'bolt' ? '#facc15' : '#e0f2fe');
+    this.spawnDustBurst(
+      spawnX,
+      spawnY - 56,
+      24,
+      nextKind === 'bolt' ? '#facc15' : nextKind === 'final_boss' ? '#c084fc' : '#e0f2fe',
+    );
     gameAudio.playArchmageCast('blink');
     this.emitHudSnapshot();
   }
@@ -638,6 +736,17 @@ export class GameEngine {
     this.levelStartScore = this.score;
     this.levelSeed = this.nextRandomLevelSeed();
     this.resetWorldState('PLAYING');
+  }
+
+  public unlockAllLevels() {
+    this.highestLevel = Math.max(this.highestLevel, FINAL_BOSS_LEVEL);
+    this.boltBefriended = true;
+    this.emitHudSnapshot();
+    this.emitDebugSnapshot();
+    if (this.gameState === 'PLAYING') {
+      this.spawnDustBurst(this.px, this.py - 46, 22, '#ffd866');
+      this.spawnDustBurst(this.px, this.py - 46, 12, '#7dd3fc');
+    }
   }
 
   public triggerFinishOverlay() {
@@ -762,9 +871,18 @@ export class GameEngine {
     return this.trainingMode || this.highestLevel >= 2;
   }
 
+  public isFinalBossCompanionMode(): boolean {
+    return Boolean(
+      this.sprites.bolt &&
+        !this.trainingMode &&
+        this.level.bossKind === 'final_boss',
+    );
+  }
+
   public isBoltAssistUnlocked(): boolean {
     if (!this.sprites.bolt) return false;
     if (this.level.bossKind === 'bolt' && !this.trainingMode) return false;
+    if (this.isFinalBossCompanionMode()) return true;
     return this.trainingMode || this.boltBefriended;
   }
 
@@ -774,6 +892,7 @@ export class GameEngine {
   }
 
   public canTriggerBoltAssist(): boolean {
+    if (this.isFinalBossCompanionMode()) return false;
     return (
       this.gameState === 'PLAYING' &&
       !this.dialoguePaused &&
@@ -802,12 +921,33 @@ export class GameEngine {
         : this.facing === 'right'
           ? 1
           : -1;
+    const anchorPlatY = this.findBoltLandingSurfaceBelow(this.px, this.py - 12);
+    const flankSide: 1 | -1 = dir === 1 ? -1 : 1;
+    const spawnX = Math.max(40, Math.min(this.level.worldWidth - 40, this.px + flankSide * 78));
+    const spawnSurfaceY = this.findBoltLandingSurfaceBelow(spawnX, this.py - 16);
+    const spawnOnSolid = spawnSurfaceY !== null && spawnSurfaceY - this.py <= 140;
+
     this.boltAssistDir = dir;
-    this.boltAssistX = Math.max(40, Math.min(this.level.worldWidth - 40, this.px - dir * 72));
-    this.boltAssistY = this.py;
-    this.boltAssistAnim = 'lari';
+    this.boltAssistX = spawnX;
+    this.boltAssistY = spawnOnSolid ? spawnSurfaceY! : this.py;
+    this.boltAssistVy = 0;
+    this.boltAssistGrounded = spawnOnSolid || this.grounded;
+    this.boltAssistDropThroughTimer = 0;
+    this.boltAssistMoving = false;
+    this.boltAssistDecisionTimer = 0.25;
+    this.boltAssistJumpCooldown = 0.28;
+    this.boltAssistGoalX = spawnX;
+    this.boltAssistGoalY = this.boltAssistY;
+    this.boltAssistPlayerAnchorX = this.px;
+    this.boltAssistPlayerAnchorY = anchorPlatY ?? this.py;
+    this.boltAssistFlankSide = flankSide;
+    this.boltAssistIdleScanTimer = 1.3 + Math.random() * 0.8;
+    this.boltAssistStuckTimer = 0;
+    this.boltAssistLastX = spawnX;
+    this.boltAssistAnim = this.boltAssistGrounded ? 'idle' : 'fall';
     this.boltAssistFramePos = 0;
     this.boltAssistFrameElapsedMs = 0;
+    this.boltAssistEventsFired = new Set();
 
     // Restore a helpful burst of Mana/Energy when Bolt drops in
     this.energy = Math.min(
@@ -1108,9 +1248,18 @@ export class GameEngine {
   }
 
   private triggerShake(durationSec: number, magnitude: number) {
-    this.shakeTimer = Math.max(this.shakeTimer, durationSec);
-    this.shakeDuration = Math.max(this.shakeTimer, durationSec);
-    this.shakeMagnitude = Math.max(this.shakeMagnitude, magnitude);
+    // Non-stacking max-merge: keep stronger active shake intact
+    if (this.shakeTimer > 0 && magnitude < this.shakeMagnitude) {
+      return;
+    }
+    if (this.shakeTimer <= 0 || magnitude > this.shakeMagnitude) {
+      this.shakeMagnitude = magnitude;
+      this.shakeDuration = Math.max(0.05, durationSec);
+      this.shakeTimer = Math.max(this.shakeTimer, durationSec);
+    } else {
+      this.shakeTimer = Math.max(this.shakeTimer, durationSec);
+      this.shakeDuration = Math.max(this.shakeDuration, this.shakeTimer);
+    }
   }
 
   private startCameraZoom(targetZoom: number, easeMs: number) {
@@ -1247,12 +1396,55 @@ export class GameEngine {
     this.boltAssistActive = false;
     this.boltAssistCooldown = 0;
     this.boltAssistTimer = 0;
+    this.boltAssistVy = 0;
+    this.boltAssistGrounded = true;
+    this.boltAssistDropThroughTimer = 0;
+    this.boltAssistMoving = false;
+    this.boltAssistDecisionTimer = 0;
+    this.boltAssistJumpCooldown = 0;
+    this.boltAssistGoalX = 0;
+    this.boltAssistGoalY = GROUND_Y;
+    this.boltAssistPlayerAnchorX = 0;
+    this.boltAssistPlayerAnchorY = GROUND_Y;
+    this.boltAssistFlankSide = -1;
+    this.boltAssistIdleScanTimer = 1.6;
+    this.boltAssistStuckTimer = 0;
+    this.boltAssistLastX = 0;
     this.boltAssistState = 'chase';
     this.boltAssistPhaseTimer = 0;
     this.boltAssistAttackIndex = 0;
     this.boltAssistAttackHitDone = false;
     this.boltAssistSecondHitDone = false;
     this.boltDefeatedHold = false;
+    this.homeCrystal = null;
+    this.finalBossEndingHold = false;
+    this.boltCompActive = this.isFinalBossCompanionMode();
+    const baseGroundForBolt = this.level.bossSpawnY ?? this.level.spawnY ?? GROUND_Y;
+    this.boltCompX = Math.max(
+      this.level.arenaMinX ?? 110,
+      this.level.spawnX + 86,
+    );
+    this.boltCompY = baseGroundForBolt;
+    this.boltCompVy = 0;
+    this.boltCompDir = 1;
+    this.boltCompGrounded = true;
+    this.boltCompAnim = 'idle';
+    this.boltCompFramePos = 0;
+    this.boltCompFrameElapsedMs = 0;
+    this.boltCompEventsFired = new Set();
+    this.boltCompTargetPlatIdx = -1;
+    this.boltCompDecisionTimer = 0.3;
+    this.boltCompDropThroughTimer = 0;
+    this.boltCompStuckTimer = 0;
+    this.boltCompLastX = this.boltCompX;
+    this.boltCompAttackCd = 0.35;
+    this.boltCompAttackTimer = 0;
+    this.boltCompAttackHitDone = false;
+    this.boltCompSecondHitDone = false;
+    this.boltCompBlinkCd = 0;
+    this.boltCompBossHitCooldown = 0;
+    this.boltCompDashFxTimer = 0;
+    this.boltActiveEffects = [];
     this.currentAnim = 'idle';
     this.animTimer = 0;
     this.frameIndex = 0;
@@ -1266,26 +1458,31 @@ export class GameEngine {
     if (this.level.isBossLevel) {
       const bossKind: BossKind = this.level.bossKind ?? 'stone_golem';
       const bossTier = Math.max(1, Math.floor(this.loopCount / 5));
-      const maxHp = this.trainingMode
-        ? 800
-        : bossKind === 'bolt'
-          ? 145
-          : bossKind === 'stone_golem'
-            ? 120 + (bossTier - 1) * 45
-            : bossKind === 'crystal_archmage'
-              ? 135 + (bossTier - 1) * 45
-              : bossKind === 'ember_wyvern'
-                ? 165 + (bossTier - 1) * 45
-                : bossKind === 'storm_colossus'
-                  ? 185 + (bossTier - 1) * 45
-                  : 205 + (bossTier - 1) * 45;
+      const maxHp =
+        bossKind === 'final_boss'
+          ? 1250
+          : this.trainingMode
+            ? 800
+            : bossKind === 'bolt'
+              ? 145
+              : bossKind === 'stone_golem'
+                ? 120 + (bossTier - 1) * 45
+                : bossKind === 'crystal_archmage'
+                  ? 135 + (bossTier - 1) * 45
+                  : bossKind === 'ember_wyvern'
+                    ? 165 + (bossTier - 1) * 45
+                    : bossKind === 'storm_colossus'
+                      ? 185 + (bossTier - 1) * 45
+                      : 205 + (bossTier - 1) * 45;
       const baseGroundY = this.level.bossSpawnY ?? GROUND_Y;
       const spawnY =
         bossKind === 'stone_golem' || bossKind === 'bolt'
           ? baseGroundY
-          : bossKind === 'ember_wyvern'
-            ? baseGroundY - 122
-            : baseGroundY - 96;
+          : bossKind === 'final_boss'
+            ? baseGroundY - 72
+            : bossKind === 'ember_wyvern'
+              ? baseGroundY - 122
+              : baseGroundY - 96;
       const spawnX = this.level.bossSpawnX ?? 1040;
       this.boss = {
         kind: bossKind,
@@ -1321,6 +1518,19 @@ export class GameEngine {
         boltGrounded: true,
         boltDashTargetX: spawnX,
         boltDefeatDialogueSent: false,
+        boltEventsFired: new Set(),
+        boltHitCooldowns: {},
+        finalAnim: 'idle',
+        finalSeqIndex: 0,
+        finalSeqElapsedMs: 0,
+        finalPhase: 1,
+        finalPhase2Done: false,
+        finalEventsFired: new Set(),
+        finalDecisionCooldown: 0.85,
+        finalLastAttack: null,
+        finalHitCooldowns: {},
+        finalWalkTargetX: spawnX,
+        finalActiveEffects: [],
       };
     } else {
       this.boss = null;
@@ -1402,7 +1612,10 @@ export class GameEngine {
       this.updateFinalAttackCombat(dt);
       this.updateIceRain(dt);
       this.updateBoltAssist(dt);
+      this.updateBoltCompanion(dt);
+      this.updateBoltEffects(dt);
       this.updateBoss(dt);
+      this.updateHomeCrystal(dt);
       this.updateSkyWarnings(dt);
       this.updateBossProjectiles(dt);
       this.updateEnemyProjectiles(dt);
@@ -1737,8 +1950,8 @@ export class GameEngine {
       }
       if (exploded) continue;
 
-      // Check collision with active Boss hurtbox (Stone Golem or Crystal Archmage)
-      if (this.boss && this.boss.anim !== 'defeat') {
+      // Check collision with active Boss hurtbox (Stone Golem, Archmage, Final Boss, etc.)
+      if (this.boss && this.boss.anim !== 'defeat' && !this.isBossInvulnerable(this.boss)) {
         const hurtRect = this.getBossHurtRect(this.boss);
         const closestX = Math.max(hurtRect.left, Math.min(fb.x, hurtRect.right));
         const closestY = Math.max(hurtRect.top, Math.min(fb.y, hurtRect.bottom));
@@ -1770,6 +1983,8 @@ export class GameEngine {
 
           if (this.boss.hp <= 0) {
             this.handleBossDefeated(this.boss, '#ffd95e');
+          } else if (this.boss.kind === 'final_boss') {
+            this.onFinalBossHitReaction(this.boss, false);
           } else if (
             this.boss.kind === 'stone_golem' &&
             (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
@@ -1954,6 +2169,7 @@ export class GameEngine {
         if (
           this.boss &&
           this.boss.anim !== 'defeat' &&
+          !this.isBossInvulnerable(this.boss) &&
           !ef.bossHitApplied &&
           this.iceBossHitCooldown <= 0
         ) {
@@ -1987,6 +2203,8 @@ export class GameEngine {
 
             if (this.boss.hp <= 0) {
               this.handleBossDefeated(this.boss, '#7dd3fc');
+            } else if (this.boss.kind === 'final_boss') {
+              this.onFinalBossHitReaction(this.boss, true);
             } else if (
               this.boss.kind === 'stone_golem' &&
               (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
@@ -2029,7 +2247,12 @@ export class GameEngine {
     }
 
     // Apply Final Attack beam hit to active Boss (with hitCooldown guard)
-    if (this.boss && this.boss.anim !== 'defeat' && this.finalAttackHitCooldown <= 0) {
+    if (
+      this.boss &&
+      this.boss.anim !== 'defeat' &&
+      !this.isBossInvulnerable(this.boss) &&
+      this.finalAttackHitCooldown <= 0
+    ) {
       const hurtRect = this.getBossHurtRect(this.boss);
 
       if (
@@ -2053,6 +2276,8 @@ export class GameEngine {
 
         if (this.boss.hp <= 0) {
           this.handleBossDefeated(this.boss, '#ffd95e', 1000, 35);
+        } else if (this.boss.kind === 'final_boss') {
+          this.onFinalBossHitReaction(this.boss, true);
         } else if (
           this.boss.kind === 'stone_golem' &&
           (this.boss.anim === 'idle' || this.boss.anim === 'walk')
@@ -2130,7 +2355,7 @@ export class GameEngine {
       const hitBottom = hitTop + h;
 
       // Collide with Boss
-      if (this.boss && this.boss.anim !== 'defeat' && !proj.hitBoss) {
+      if (this.boss && this.boss.anim !== 'defeat' && !this.isBossInvulnerable(this.boss) && !proj.hitBoss) {
         const hurt = this.getBossHurtRect(this.boss);
         if (
           hitRight > hurt.left &&
@@ -2153,6 +2378,8 @@ export class GameEngine {
 
           if (this.boss.hp <= 0) {
             this.handleBossDefeated(this.boss, '#7dd3fc', 1000, 35);
+          } else if (this.boss.kind === 'final_boss') {
+            this.onFinalBossHitReaction(this.boss, false);
           } else if (
             this.boss.kind === 'stone_golem' &&
             (this.boss.anim === 'idle' || this.boss.anim === 'walk') &&
@@ -2244,7 +2471,7 @@ export class GameEngine {
       const hitRight = hitLeft + w;
       const hitBottom = hitTop + h;
 
-      if (this.boss && this.boss.anim !== 'defeat' && !ef.hitBoss) {
+      if (this.boss && this.boss.anim !== 'defeat' && !this.isBossInvulnerable(this.boss) && !ef.hitBoss) {
         const hurt = this.getBossHurtRect(this.boss);
         if (
           hitRight > hurt.left &&
@@ -2262,6 +2489,8 @@ export class GameEngine {
           this.spawnDustBurst(ef.x, ef.y - 12, 10, '#bae6fd');
           if (this.boss.hp <= 0) {
             this.handleBossDefeated(this.boss, '#7dd3fc', 1000, 35);
+          } else if (this.boss.kind === 'final_boss') {
+            this.onFinalBossHitReaction(this.boss, false);
           }
           this.emitHudSnapshot();
         }
@@ -2721,8 +2950,136 @@ export class GameEngine {
     };
   }
 
+  public getFinalBossPortraitCanvas(): HTMLCanvasElement | null {
+    return this.sprites.finalBoss?.portraitCanvas ?? null;
+  }
+
+  private getFinalBossScale(): number {
+    return this.sprites.finalBoss?.config.meta.suggestedScale ?? 1.7;
+  }
+
+  private getFinalBossWorldBox(
+    boss: BossState,
+    box: { x: number; y: number; width: number; height: number },
+  ) {
+    const scale = this.getFinalBossScale();
+    const localLeft = boss.facing === 'right' ? box.x : -(box.x + box.width);
+    const width = box.width * scale;
+    const height = box.height * scale;
+    const left = boss.x + localLeft * scale;
+    const top = boss.y + box.y * scale;
+    return {
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+    };
+  }
+
+  private getFinalBossCurrentFrameIndex(boss: BossState): number {
+    const fb = this.sprites.finalBoss;
+    if (!fb) return 0;
+    const anim: FinalBossAnimName = boss.finalAnim ?? 'idle';
+    const seqDef = fb.config.character.sequences[anim] ?? fb.config.character.sequences.idle;
+    const seqIdx = Math.min(seqDef.sequence.length - 1, Math.max(0, boss.finalSeqIndex ?? 0));
+    return seqDef.sequence[seqIdx]?.frame ?? 0;
+  }
+
+  private isBossInvulnerable(boss: BossState): boolean {
+    if (boss.anim === 'defeat') return true;
+    if (boss.kind !== 'final_boss') return false;
+    const fb = this.sprites.finalBoss;
+    if (!fb) return false;
+    const anim: FinalBossAnimName = boss.finalAnim ?? 'idle';
+    const seqDef = fb.config.character.sequences[anim];
+    return Boolean(seqDef?.invulnerable);
+  }
+
+  private setFinalBossAnim(boss: BossState, nextAnim: FinalBossAnimName) {
+    boss.finalAnim = nextAnim;
+    boss.finalSeqIndex = 0;
+    boss.finalSeqElapsedMs = 0;
+    boss.finalEventsFired = new Set();
+    if (nextAnim === 'defeat') {
+      boss.anim = 'defeat';
+    } else if (nextAnim === 'advance') {
+      boss.anim = 'walk';
+    } else if (nextAnim === 'stagger') {
+      boss.anim = 'hurt';
+    } else if (nextAnim === 'scythe' || nextAnim === 'special' || nextAnim === 'phase2') {
+      boss.anim = 'ground_slam';
+    } else {
+      boss.anim = 'idle';
+    }
+  }
+
+  private onFinalBossHitReaction(boss: BossState, heavyHit: boolean) {
+    if (boss.kind !== 'final_boss' || boss.anim === 'defeat') return;
+    const hpRatio = boss.hp / Math.max(1, boss.maxHp);
+    if (!boss.finalPhase2Done && hpRatio <= 0.5) {
+      boss.finalPhase = 2;
+      boss.finalPhase2Done = true;
+      boss.vx = 0;
+      this.bossProjectiles = [];
+      this.setFinalBossAnim(boss, 'phase2');
+      this.spawnDustBurst(boss.x, boss.y - 120, 32, '#c084fc');
+      this.spawnDustBurst(boss.x, boss.y - 120, 20, '#38bdf8');
+      this.startCameraZoom(1.3, 400);
+      this.triggerShake(0.5, 10);
+      gameAudio.playArchmageCast('rain');
+      if (!this.trainingMode) {
+        this.callbacks.onFinalBossPhase2?.();
+      }
+      return;
+    }
+    const cfg = this.sprites.finalBoss?.config;
+    const canStagger =
+      heavyHit &&
+      cfg?.phasesConfig.stagger.interruptsAttack &&
+      boss.staggerCooldown <= 0 &&
+      boss.finalAnim !== 'phase2' &&
+      boss.finalAnim !== 'teleport' &&
+      boss.finalAnim !== 'defeat';
+    if (canStagger) {
+      boss.staggerCooldown = 3.2;
+      this.setFinalBossAnim(boss, 'stagger');
+      this.triggerShake(0.15, 5);
+    }
+  }
+
   private getBossHurtRect(boss: BossState) {
+    if (boss.kind === 'final_boss') {
+      const fb = this.sprites.finalBoss;
+      if (fb) {
+        const frameIdx = this.getFinalBossCurrentFrameIndex(boss);
+        const frameDef = fb.config.characterFrames[frameIdx];
+        if (frameDef?.bbox) {
+          return this.getFinalBossWorldBox(boss, frameDef.bbox);
+        }
+      }
+      return {
+        left: boss.x - 110,
+        top: boss.y - 260,
+        right: boss.x + 110,
+        bottom: boss.y,
+        width: 220,
+        height: 260,
+      };
+    }
     if (boss.kind === 'bolt') {
+      const boltAssets = this.sprites.bolt;
+      if (boltAssets) {
+        const frameIdx = this.resolveBoltCharacterFrameIndex(
+          boss.boltAnim ?? 'idle',
+          boss.boltFramePos ?? 0,
+        );
+        const fDef = boltAssets.config.characterFrames[frameIdx];
+        if (fDef) {
+          return this.getBoltWorldBox(boss.x, boss.y, boss.facing, fDef.bbox);
+        }
+      }
       return {
         left: boss.x - 28,
         top: boss.y - 118,
@@ -2785,10 +3142,24 @@ export class GameEngine {
         this.energy + Math.round(bonusEnergy * this.getManaGainMultiplier()),
       );
     }
+    if (boss.kind === 'final_boss') {
+      this.setFinalBossAnim(boss, 'defeat');
+      boss.defeatHoldTimer = 0;
+      boss.defeatFinished = false;
+      boss.finalActiveEffects = [];
+      this.startCameraZoom(1.0, 500);
+      this.triggerShake(0.45, 9);
+      this.spawnDustBurst(boss.x, boss.y - 120, 34, '#c084fc');
+      this.spawnDustBurst(boss.x, boss.y - 120, 22, '#67e8f9');
+      gameAudio.playComboShatter();
+      if (!this.trainingMode) {
+        this.score += 1500;
+        gameAudio.setBgmMode('silent');
+      }
+      return;
+    }
     if (boss.kind === 'bolt') {
-      boss.boltAnim = 'kalah';
-      boss.boltFramePos = 0;
-      boss.boltFrameElapsedMs = 0;
+      this.setBoltBossAnim(boss, 'defeat');
       boss.boltVy = 0;
       boss.boltDefeatDialogueSent = false;
       this.triggerShake(0.28, 6);
@@ -2856,6 +3227,10 @@ export class GameEngine {
       boss.teleportFlash = Math.max(0, boss.teleportFlash - dt);
     }
 
+    if (boss.kind === 'final_boss') {
+      this.updateFinalBoss(dt, boss);
+      return;
+    }
     if (boss.kind === 'bolt') {
       this.updateBoltBoss(dt, boss);
       return;
@@ -3767,11 +4142,141 @@ export class GameEngine {
     this.applyBossContactDamage(boss, 24);
   }
 
+  private getBoltScale(): number {
+    const suggested = this.sprites.bolt?.config.meta.suggestedScale ?? 1.0;
+    return suggested * BOLT_SCALE;
+  }
+
+  private resolveBoltSeqName(anim: BoltAnimName): BoltAnimName {
+    const boltAssets = this.sprites.bolt;
+    if (!boltAssets) return 'idle';
+    const seqs = boltAssets.config.character.sequences;
+    const direct = seqs[anim];
+    if (direct && !direct.placeholder) return anim;
+    const fallback = boltAssets.config.meta.stateFallbacks?.[anim];
+    if (fallback && seqs[fallback]) {
+      // Keep defeat holding blink_3 (frame 24) when JSON provides placeholder defeat sequence
+      if (anim === 'defeat' && direct?.sequence?.length) return 'defeat';
+      if (anim === 'taunt') return fallback;
+    }
+    return direct ? anim : 'idle';
+  }
+
+  private resolveBoltCharacterFrameIndex(animName: BoltAnimName, stepIdx: number): number {
+    const boltAssets = this.sprites.bolt;
+    if (!boltAssets) return 0;
+    const seqName = this.resolveBoltSeqName(animName);
+    const seq = boltAssets.config.character.sequences[seqName];
+    if (!seq || seq.sequence.length === 0) return 0;
+    const clamped = Math.min(Math.max(0, stepIdx), seq.sequence.length - 1);
+    const step = seq.sequence[clamped];
+    if (typeof step.frame === 'number' && boltAssets.characterFrames[step.frame]) {
+      return step.frame;
+    }
+    const byName = boltAssets.frameIndexByName[step.name];
+    return typeof byName === 'number' ? byName : 0;
+  }
+
+  private getBoltWorldBox(
+    px: number,
+    py: number,
+    facing: 'right' | 'left',
+    box: BoltBox,
+  ): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+    const scale = this.getBoltScale();
+    const facingDir = facing === 'right' ? 1 : -1;
+    // meta.flip.hitboxX: worldLeft = P.x + (facing > 0 ? x : -(x + width))
+    const left = px + (facingDir > 0 ? box.x * scale : -(box.x + box.width) * scale);
+    const width = box.width * scale;
+    const top = py + box.y * scale;
+    const height = box.height * scale;
+    return {
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+    };
+  }
+
+  private spawnBoltEffect(
+    effectName: string,
+    originX: number,
+    originY: number,
+    facing: 'right' | 'left',
+    eventOffset?: { x: number; y: number },
+    durationSec = 0.28,
+  ) {
+    const boltAssets = this.sprites.bolt;
+    if (!boltAssets || !boltAssets.effectFrames[effectName]) return;
+    const meta = boltAssets.effectMetaByName[effectName];
+    if (!meta) return;
+    const scale = this.getBoltScale();
+    const offX = eventOffset?.x ?? meta.offset.x ?? 0;
+    const offY = eventOffset?.y ?? meta.offset.y ?? 0;
+    const facingDir = facing === 'right' ? 1 : -1;
+    // meta.flip.effectOffsetX: local = offset.x - effect.pivot.x; worldLeft = P.x + (facing > 0 ? local : -(local + effect.width))
+    const localX = offX - meta.pivot.x;
+    const worldLeft =
+      originX + (facingDir > 0 ? localX * scale : -(localX + meta.width) * scale);
+    const worldTop = originY + (offY - meta.pivot.y) * scale;
+    this.boltActiveEffects.push({
+      name: effectName,
+      x: worldLeft,
+      y: worldTop,
+      facing,
+      age: 0,
+      duration: durationSec,
+      scale,
+    });
+  }
+
+  private updateBoltEffects(dt: number) {
+    for (let i = this.boltActiveEffects.length - 1; i >= 0; i--) {
+      const fx = this.boltActiveEffects[i];
+      fx.age += dt;
+      if (fx.age >= fx.duration) {
+        this.boltActiveEffects.splice(i, 1);
+      }
+    }
+  }
+
+  private drawBoltEffects(ctx: CanvasRenderingContext2D) {
+    const boltAssets = this.sprites.bolt;
+    if (!boltAssets || this.boltActiveEffects.length === 0) return;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    for (const fx of this.boltActiveEffects) {
+      const frameCanvas = boltAssets.effectFrames[fx.name];
+      const meta = boltAssets.effectMetaByName[fx.name];
+      if (!frameCanvas || !meta) continue;
+      const progress = fx.age / Math.max(0.01, fx.duration);
+      const alpha = progress < 0.65 ? 1 : Math.max(0, 1 - (progress - 0.65) / 0.35);
+      const drawW = Math.round(meta.width * fx.scale);
+      const drawH = Math.round(meta.height * fx.scale);
+      const sx = Math.round(fx.x - this.camX);
+      const sy = Math.round(fx.y);
+      ctx.globalAlpha = alpha;
+      if (fx.facing === 'left') {
+        ctx.save();
+        ctx.translate(sx + drawW, sy);
+        ctx.scale(-1, 1);
+        ctx.drawImage(frameCanvas, 0, 0, drawW, drawH);
+        ctx.restore();
+      } else {
+        ctx.drawImage(frameCanvas, sx, sy, drawW, drawH);
+      }
+    }
+    ctx.restore();
+  }
+
   private setBoltBossAnim(boss: BossState, next: BoltAnimName) {
     if (boss.boltAnim === next) return;
     boss.boltAnim = next;
     boss.boltFramePos = 0;
     boss.boltFrameElapsedMs = 0;
+    boss.boltEventsFired = new Set();
   }
 
   private advanceBoltFrame(
@@ -3779,37 +4284,65 @@ export class GameEngine {
     framePos: number,
     elapsedMs: number,
     dt: number,
-  ): { framePos: number; elapsedMs: number; finished: boolean } {
+  ): { framePos: number; elapsedMs: number; finished: boolean; nextAnim: BoltAnimName | null } {
     const boltAssets = this.sprites.bolt;
-    if (!boltAssets) return { framePos: 0, elapsedMs: 0, finished: true };
-    const def = boltAssets.config.animations[animName];
-    const frameDurMs = 1000 / Math.max(1, def.fps);
-    let pos = framePos;
+    if (!boltAssets) return { framePos: 0, elapsedMs: 0, finished: true, nextAnim: null };
+    const seqName = this.resolveBoltSeqName(animName);
+    const def = boltAssets.config.character.sequences[seqName];
+    if (!def || def.sequence.length === 0) {
+      return { framePos: 0, elapsedMs: 0, finished: true, nextAnim: null };
+    }
+    let pos = Math.min(Math.max(0, framePos), def.sequence.length - 1);
     let acc = elapsedMs + dt * 1000;
     let finished = false;
-    while (acc >= frameDurMs) {
-      acc -= frameDurMs;
-      if (pos < def.frames - 1) {
+    let guard = 0;
+    while (guard < 8) {
+      guard++;
+      const stepDurMs = Math.max(20, def.sequence[pos]?.durationMs ?? 120);
+      if (acc < stepDurMs) break;
+      acc -= stepDurMs;
+      if (pos < def.sequence.length - 1) {
         pos++;
       } else if (def.loop) {
         pos = 0;
       } else {
         finished = true;
+        if (def.holdLastFrame) {
+          pos = def.sequence.length - 1;
+        }
+        acc = 0;
         break;
       }
     }
-    return { framePos: pos, elapsedMs: acc, finished };
+    return { framePos: pos, elapsedMs: acc, finished, nextAnim: def.next };
+  }
+
+  private getBoltJumpFrameForVy(vy: number): number {
+    // jump sequence (0..3): takeoff=0, ascend=1..2, apex=3
+    if (vy < -360) return 0;
+    if (vy < -180) return 1;
+    if (vy < -40) return 2;
+    return 3;
   }
 
   private updateBoltBoss(dt: number, boss: BossState) {
+    const boltAssets = this.sprites.bolt;
     const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
     const arenaMin = Math.max(96, this.level.arenaMinX ?? 130);
     const arenaMax = Math.min(this.level.worldWidth - 96, this.level.arenaMaxX ?? this.level.worldWidth - 130);
     const chillMult = boss.chilledTimer > 0 ? 0.65 : 1;
 
     boss.stateTimer += dt;
+    if (!boss.boltEventsFired) boss.boltEventsFired = new Set();
+    if (!boss.boltHitCooldowns) boss.boltHitCooldowns = {};
+    for (const k of Object.keys(boss.boltHitCooldowns) as BoltAttackKey[]) {
+      const rem = (boss.boltHitCooldowns[k] ?? 0) - dt * 1000;
+      if (rem <= 0) delete boss.boltHitCooldowns[k];
+      else boss.boltHitCooldowns[k] = rem;
+    }
 
-    // Ground gravity if jumping
+    // Ground gravity if jumping/falling
+    const wasBoltGrounded = boss.boltGrounded ?? true;
     if (!boss.boltGrounded || (boss.boltVy ?? 0) !== 0 || boss.y < groundY) {
       boss.boltVy = (boss.boltVy ?? 0) + GRAVITY * dt;
       boss.y += boss.boltVy * dt;
@@ -3817,18 +4350,24 @@ export class GameEngine {
         boss.y = groundY;
         boss.boltVy = 0;
         boss.boltGrounded = true;
+        if (!wasBoltGrounded) {
+          this.setBoltBossAnim(boss, 'land');
+          boss.anim = 'ground_slam';
+          boss.castKind = null;
+          boss.stateTimer = 0;
+        }
       }
     }
 
-    // Defeated state (kalah sitting animation + triggers befriending dialogue)
+    // Defeated state (fallback defeat -> blink_3 fallen pose + triggers befriending dialogue)
     if (boss.anim === 'defeat') {
       const next = this.advanceBoltFrame(
-        'kalah',
+        'defeat',
         boss.boltFramePos ?? 0,
         boss.boltFrameElapsedMs ?? 0,
         dt,
       );
-      boss.boltAnim = 'kalah';
+      boss.boltAnim = 'defeat';
       boss.boltFramePos = next.framePos;
       boss.boltFrameElapsedMs = next.elapsedMs;
       boss.defeatHoldTimer += dt;
@@ -3840,7 +4379,7 @@ export class GameEngine {
           boss.defeatFinished = false;
           this.setBossAnim(boss, 'idle');
           this.setBoltBossAnim(boss, 'idle');
-          this.spawnDustBurst(boss.x, boss.y - 54, 18, '#facc15');
+          this.spawnBoltEffect('spark_blitz', boss.x, boss.y - 44, boss.facing, { x: 0, y: 0 }, 0.25);
           this.emitHudSnapshot();
         }
         return;
@@ -3869,13 +4408,13 @@ export class GameEngine {
       ) {
         boss.defeatFinished = true;
         this.boltDefeatedHold = false;
-        this.spawnDustBurst(boss.x, boss.y - 54, 24, '#facc15');
+        this.spawnBoltEffect('electric_aura', boss.x, boss.y, boss.facing, { x: 0, y: 0 }, 0.35);
         this.triggerFinishOverlay();
       }
       return;
     }
 
-    // Passive in Training Arena (animates idle spark stance)
+    // Passive in Training Arena (idle bob stance)
     if (this.trainingMode) {
       if (this.px < boss.x - 10) boss.facing = 'left';
       else if (this.px > boss.x + 10) boss.facing = 'right';
@@ -3891,182 +4430,186 @@ export class GameEngine {
       return;
     }
 
-    // Active rival AI: pure rapid melee + yellow lightning blink (NO projectiles!)
+    // Active rival AI: rapid melee, tactical leaps, yellow lightning blink & bolt_efek.png events
     boss.boltBlinkCooldown = Math.max(0, (boss.boltBlinkCooldown ?? 0) - dt);
+    boss.boltJumpCooldown = Math.max(0, (boss.boltJumpCooldown ?? 0) - dt);
     const activeH = this.crouching ? CROUCH_H : STAND_H;
+    const facingDir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
 
     const blinkBoltNearPlayer = (side: 1 | -1, offset = 68) => {
       const oldX = boss.x;
-      const oldY = boss.y - 58;
+      const oldY = boss.y - 54;
       const targetX = Math.max(
         arenaMin + 28,
         Math.min(arenaMax - 28, this.px + side * offset),
       );
-      this.spawnLightningBolt(oldX, oldY, targetX, boss.y - 58, 0.22);
-      this.spawnLightningBolt(targetX, groundY - 190, targetX, groundY - 18, 0.16);
-      this.spawnDustBurst(oldX, oldY, 12, '#facc15');
+      this.spawnBoltEffect('lightning_trail', oldX, oldY, boss.facing, { x: 0, y: 0 }, 0.22);
+      this.spawnLightningBolt(oldX, oldY, targetX, boss.y - 54, 0.2);
       boss.x = targetX;
       boss.y = groundY;
       boss.boltVy = 0;
       boss.boltGrounded = true;
       boss.teleportFlash = 0.2;
       boss.facing = this.px >= boss.x ? 'right' : 'left';
-      this.spawnDustBurst(boss.x, boss.y - 54, 16, '#fef08a');
+      this.spawnBoltEffect('spark_blitz', boss.x, boss.y - 44, boss.facing, { x: 0, y: 0 }, 0.22);
       gameAudio.playArchmageCast('blink');
     };
 
-    const tryBoltMeleeHit = (reachX: number, damage: number) => {
-      if (this.trainingMode || this.invulnTimer > 0) return false;
-      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
-      const hitLeft = dir === 1 ? boss.x - 16 : boss.x - reachX;
-      const hitRight = dir === 1 ? boss.x + reachX : boss.x + 16;
-      const hitTop = boss.y - 112;
-      const hitBottom = boss.y + 8;
+    const tryBoltAttackHitbox = (attackKey: BoltAttackKey) => {
+      if (!boltAssets || this.trainingMode || this.invulnTimer > 0) return false;
+      if (boss.boltHitCooldowns?.[attackKey]) return false;
+      const atkDef = boltAssets.config.attacks[attackKey];
+      if (!atkDef) return false;
+      const rect = this.getBoltWorldBox(boss.x, boss.y, boss.facing, atkDef.hitbox);
       const pLeft = this.px - STAND_W / 2;
       const pRight = this.px + STAND_W / 2;
       const pTop = this.py - activeH;
       const pBottom = this.py;
-      if (pRight > hitLeft && pLeft < hitRight && pBottom > hitTop && pTop < hitBottom) {
-        this.applyDamage(damage, false, dir);
-        this.spawnDustBurst(this.px, this.py - activeH * 0.55, 14, '#fef08a');
-        this.triggerShake(0.18, 5);
+      if (pRight > rect.left && pLeft < rect.right && pBottom > rect.top && pTop < rect.bottom) {
+        if (!boss.boltHitCooldowns) boss.boltHitCooldowns = {};
+        boss.boltHitCooldowns[attackKey] = atkDef.hitCooldownMs;
+        // meta.flip.knockbackX: facing left negates x knockback
+        const kbDir: 1 | -1 = atkDef.knockback.x * facingDir >= 0 ? 1 : -1;
+        this.applyDamage(atkDef.damage, false, kbDir);
+        if (atkDef.knockback.y < -80 && this.shieldTimer <= 0) {
+          this.vy = Math.min(this.vy, atkDef.knockback.y * 0.72);
+        }
+        this.spawnBoltEffect('spark_blitz', this.px, this.py - activeH * 0.45, boss.facing, { x: 0, y: 0 }, 0.18);
+        this.triggerShake(0.14, 4);
         return true;
       }
       return false;
     };
 
-    if (boss.anim === 'idle' || boss.anim === 'walk') {
+    // Execute sequence events for current active animation frame
+    const curAnim: BoltAnimName = boss.boltAnim ?? 'idle';
+    if (boltAssets) {
+      const seqName = this.resolveBoltSeqName(curAnim);
+      const seqDef = boltAssets.config.character.sequences[seqName];
+      const stepIdx = boss.boltFramePos ?? 0;
+      if (seqDef) {
+        for (let ei = 0; ei < seqDef.events.length; ei++) {
+          const ev = seqDef.events[ei];
+          if (ev.frame !== stepIdx) continue;
+          const evKey = `${seqName}:${ev.frame}:${ei}`;
+          if (ev.type === 'spawnEffect' && ev.effect && !boss.boltEventsFired.has(evKey)) {
+            boss.boltEventsFired.add(evKey);
+            this.spawnBoltEffect(ev.effect, boss.x, boss.y, boss.facing, ev.offset, 0.28);
+            if (ev.effect === 'ground_burst') {
+              this.spawnDustBurst(boss.x, boss.y - 4, 10, '#fef08a');
+            }
+          } else if (ev.type === 'cameraShake' && !boss.boltEventsFired.has(evKey)) {
+            boss.boltEventsFired.add(evKey);
+            this.triggerShake((ev.durationMs ?? 120) / 1000, 4);
+          } else if (ev.type === 'hitbox' && ev.attack) {
+            tryBoltAttackHitbox(ev.attack);
+            if (!boss.boltEventsFired.has(evKey)) {
+              boss.boltEventsFired.add(evKey);
+              if (ev.attack === 'thunder_blink_strike') {
+                const behindSide: 1 | -1 = boss.x < this.px ? 1 : -1;
+                blinkBoltNearPlayer(behindSide, 68);
+              } else {
+                this.spawnBoltEffect(
+                  ev.attack === 'lightning_kick' ? 'lightning_arc' : 'spark_blitz',
+                  boss.x + facingDir * 44,
+                  boss.y - 54,
+                  boss.facing,
+                  { x: 0, y: 0 },
+                  0.16,
+                );
+              }
+              gameAudio.playArchmageCast('blink');
+            }
+          }
+        }
+      }
+    }
+
+    // Lock movement while in land/rapid_strike/thunder_blink/taunt
+    if (curAnim === 'land' || curAnim === 'rapid_strike' || curAnim === 'thunder_blink' || curAnim === 'taunt') {
+      if (curAnim === 'rapid_strike') {
+        boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + facingDir * 72 * chillMult * dt));
+      } else if (curAnim === 'thunder_blink' && (boss.boltFramePos ?? 0) === 1) {
+        boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + facingDir * 145 * chillMult * dt));
+      }
+      const next = this.advanceBoltFrame(curAnim, boss.boltFramePos ?? 0, boss.boltFrameElapsedMs ?? 0, dt);
+      boss.boltFramePos = next.framePos;
+      boss.boltFrameElapsedMs = next.elapsedMs;
+      if (next.finished) {
+        if (curAnim === 'thunder_blink') {
+          boss.boltBlinkCooldown = 2.6;
+        }
+        boss.anim = 'idle';
+        boss.castKind = null;
+        boss.stateTimer = 0;
+        this.setBoltBossAnim(boss, next.nextAnim ?? 'idle');
+      }
+    } else if (!boss.boltGrounded) {
+      boss.facing = this.px < boss.x ? 'left' : 'right';
+      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+      const dist = Math.abs(this.px - boss.x);
+      if (dist > 36) {
+        boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 225 * chillMult * dt));
+      }
+      if ((boss.boltVy ?? 0) < 0) {
+        if (boss.boltAnim !== 'jump') this.setBoltBossAnim(boss, 'jump');
+        boss.boltFramePos = this.getBoltJumpFrameForVy(boss.boltVy ?? 0);
+        boss.boltFrameElapsedMs = 0;
+      } else {
+        if (boss.boltAnim !== 'fall') this.setBoltBossAnim(boss, 'fall');
+        const next = this.advanceBoltFrame('fall', boss.boltFramePos ?? 0, boss.boltFrameElapsedMs ?? 0, dt);
+        boss.boltFramePos = next.framePos;
+        boss.boltFrameElapsedMs = next.elapsedMs;
+      }
+    } else {
       boss.facing = this.px < boss.x ? 'left' : 'right';
       boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
       const dist = Math.abs(this.px - boss.x);
       const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
 
-      // Only teleport occasionally when the player creates significant distance
-      if (boss.boltGrounded && boss.boltBlinkCooldown <= 0 && dist > 280) {
+      if (boss.boltBlinkCooldown <= 0 && dist > 280) {
         const behindSide: 1 | -1 = this.px >= boss.x ? 1 : -1;
         blinkBoltNearPlayer(behindSide, 84);
         boss.boltBlinkCooldown = 2.6 + Math.random() * 1.4;
+      } else if (boss.boltJumpCooldown <= 0 && dist > 135 && dist <= 275 && Math.random() < 0.32 * dt * 10) {
+        boss.boltVy = -585;
+        boss.boltGrounded = false;
+        boss.boltJumpCooldown = 2.6 + Math.random() * 1.4;
+        this.setBoltBossAnim(boss, 'jump');
+        this.spawnDustBurst(boss.x, boss.y - 2, 8, '#fef08a');
       } else if (dist > 155) {
-        this.setBoltBossAnim(boss, 'lari');
+        this.setBoltBossAnim(boss, 'run');
         boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 215 * chillMult * dt));
       } else if (dist > 78) {
-        this.setBoltBossAnim(boss, 'jalan');
+        this.setBoltBossAnim(boss, 'walk');
         boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 125 * chillMult * dt));
       } else {
         this.setBoltBossAnim(boss, 'idle');
       }
 
-      if (boss.attackCooldown <= 0 && dist <= 118 && boss.boltGrounded) {
+      if (boss.attackCooldown <= 0 && dist <= 122 && boss.boltGrounded) {
         const roll = Math.random();
         boss.stateTimer = 0;
-        boss.projectileFired = false;
-        boss.slamHitApplied = false;
         boss.anim = 'ground_slam';
-        if (roll < 0.38) {
-          boss.castKind = 'bolt_pukul';
-          this.setBoltBossAnim(boss, 'pukul');
-        } else if (roll < 0.72) {
-          boss.castKind = 'bolt_tendang';
-          this.setBoltBossAnim(boss, 'tendang');
-        } else if (roll < 0.88) {
+        if (roll < 0.72) {
           boss.castKind = 'bolt_combo';
-          this.setBoltBossAnim(boss, 'serang_beruntun');
+          this.setBoltBossAnim(boss, 'rapid_strike');
         } else {
           boss.castKind = 'bolt_kedip';
-          boss.boltDashTargetX = this.px;
-          this.setBoltBossAnim(boss, 'kedip');
+          this.setBoltBossAnim(boss, 'thunder_blink');
         }
-        boss.attackCooldown = 1.0 + Math.random() * 0.55;
+        boss.attackCooldown = 1.05 + Math.random() * 0.55;
       }
-    } else if (boss.castKind === 'bolt_pukul') {
-      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
-      boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 55 * chillMult * dt));
-      if ((boss.boltFramePos ?? 0) >= 2 && !boss.projectileFired) {
-        boss.projectileFired = true;
-        this.spawnDustBurst(boss.x + dir * 40, boss.y - 68, 12, '#facc15');
-        this.spawnLightningBolt(boss.x + dir * 18, boss.y - 68, boss.x + dir * 78, boss.y - 68, 0.14);
-        gameAudio.playArchmageCast('blink');
-        tryBoltMeleeHit(84, 14);
-      }
-      if (boss.stateTimer >= 0.52) {
-        boss.anim = 'idle';
-        boss.castKind = null;
-        boss.stateTimer = 0;
-        this.setBoltBossAnim(boss, 'idle');
-      }
-    } else if (boss.castKind === 'bolt_tendang') {
-      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
-      boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 115 * chillMult * dt));
-      if ((boss.boltFramePos ?? 0) >= 2 && !boss.projectileFired) {
-        boss.projectileFired = true;
-        this.spawnDustBurst(boss.x + dir * 44, boss.y - 44, 14, '#fde047');
-        this.spawnLightningBolt(boss.x + dir * 16, boss.y - 54, boss.x + dir * 88, boss.y - 40, 0.15);
-        gameAudio.playArchmageCast('blink');
-        tryBoltMeleeHit(92, 16);
-      }
-      if (boss.stateTimer >= 0.56) {
-        boss.anim = 'idle';
-        boss.castKind = null;
-        boss.stateTimer = 0;
-        this.setBoltBossAnim(boss, 'idle');
-      }
-    } else if (boss.castKind === 'bolt_kedip') {
-      // Occasional signature yellow lightning blink behind the player + flash melee strike
-      if (boss.stateTimer >= 0.26 && !boss.projectileFired) {
-        boss.projectileFired = true;
-        const behindSide: 1 | -1 = boss.x < this.px ? 1 : -1;
-        blinkBoltNearPlayer(behindSide, 68);
-      }
-      if (boss.stateTimer >= 0.42 && !boss.slamHitApplied) {
-        boss.slamHitApplied = true;
-        const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
-        this.spawnLightningBolt(boss.x, boss.y - 110, boss.x + dir * 70, boss.y - 46, 0.18);
-        this.spawnDustBurst(boss.x + dir * 46, boss.y - 52, 20, '#facc15');
-        this.triggerShake(0.2, 6);
-        tryBoltMeleeHit(94, 18);
-      }
-      if (boss.stateTimer >= 0.72) {
-        boss.anim = 'idle';
-        boss.castKind = null;
-        boss.stateTimer = 0;
-        boss.boltBlinkCooldown = 2.4;
-        this.setBoltBossAnim(boss, 'idle');
-      }
-    } else if (boss.castKind === 'bolt_combo') {
-      // Grounded melee flurry in place (no teleporting mid-combo)
-      const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
-      boss.x = Math.max(arenaMin, Math.min(arenaMax, boss.x + dir * 95 * chillMult * dt));
-      if ((boss.boltFramePos ?? 0) >= 1 && !boss.projectileFired) {
-        boss.projectileFired = true;
-        this.spawnLightningBolt(boss.x + dir * 16, boss.y - 72, boss.x + dir * 82, boss.y - 58, 0.14);
-        this.spawnDustBurst(boss.x + dir * 36, boss.y - 62, 12, '#facc15');
-        gameAudio.playArchmageCast('blink');
-        tryBoltMeleeHit(88, 11);
-      }
-      if ((boss.boltFramePos ?? 0) >= 3 && !boss.slamHitApplied) {
-        boss.slamHitApplied = true;
-        this.spawnLightningBolt(boss.x + dir * 14, boss.y - 64, boss.x + dir * 84, boss.y - 48, 0.16);
-        this.spawnDustBurst(boss.x + dir * 42, boss.y - 52, 14, '#fef08a');
-        gameAudio.playArchmageCast('blink');
-        tryBoltMeleeHit(90, 12);
-      }
-      if (boss.stateTimer >= 0.68) {
-        boss.anim = 'idle';
-        boss.castKind = null;
-        boss.stateTimer = 0;
-        this.setBoltBossAnim(boss, 'idle');
-      }
-    }
 
-    const activeAnim: BoltAnimName = boss.boltGrounded ? (boss.boltAnim ?? 'idle') : 'lompat';
-    const next = this.advanceBoltFrame(
-      activeAnim,
-      boss.boltFramePos ?? 0,
-      boss.boltFrameElapsedMs ?? 0,
-      dt,
-    );
-    boss.boltFramePos = next.framePos;
-    boss.boltFrameElapsedMs = next.elapsedMs;
+      const next = this.advanceBoltFrame(
+        boss.boltAnim ?? 'idle',
+        boss.boltFramePos ?? 0,
+        boss.boltFrameElapsedMs ?? 0,
+        dt,
+      );
+      boss.boltFramePos = next.framePos;
+      boss.boltFrameElapsedMs = next.elapsedMs;
+    }
 
     this.applyBossContactDamage(boss, 18);
   }
@@ -4077,6 +4620,9 @@ export class GameEngine {
     isBlinkDash: boolean,
   ) {
     if (this.boss && this.boss.anim !== 'defeat') {
+      if (this.isBossInvulnerable(this.boss)) {
+        return;
+      }
       const groundY = this.level.bossSpawnY ?? this.boss.y;
       if (isBlinkDash) {
         const oldX = this.boltAssistX;
@@ -4098,6 +4644,8 @@ export class GameEngine {
       gameAudio.playArchmageCast('blink');
       if (this.boss.hp <= 0) {
         this.handleBossDefeated(this.boss, '#facc15', 500, 25);
+      } else if (this.boss.kind === 'final_boss') {
+        this.onFinalBossHitReaction(this.boss, false);
       }
       this.emitHudSnapshot();
       return;
@@ -4127,35 +4675,101 @@ export class GameEngine {
     }
   }
 
+  private getBoltPlatformSurfaceYAt(p: Platform, x: number): number {
+    if (p.kind === 'stairs') {
+      const t = Math.max(0, Math.min(1, (x - p.x) / Math.max(1, p.w)));
+      const ratio = (p.stairDir ?? 'up') === 'up' ? 1 - t : t;
+      return p.y + p.h * ratio;
+    }
+    return p.y;
+  }
+
+  private findBoltSupportPlatformAt(
+    x: number,
+    y: number,
+    toleranceY = 12,
+    ignoreOneWay = false,
+  ): Platform | null {
+    for (const p of this.level.platforms) {
+      if (ignoreOneWay && p.oneWay) continue;
+      if (x < p.x - 8 || x > p.x + p.w + 8) continue;
+      const surfY = this.getBoltPlatformSurfaceYAt(p, x);
+      if (Math.abs(y - surfY) <= toleranceY) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private findBoltLandingSurfaceBelow(x: number, fromY: number): number | null {
+    let bestY: number | null = null;
+    for (const p of this.level.platforms) {
+      if (x < p.x - 4 || x > p.x + p.w + 4) continue;
+      const surfY = this.getBoltPlatformSurfaceYAt(p, x);
+      if (surfY >= fromY && (bestY === null || surfY < bestY)) {
+        bestY = surfY;
+      }
+    }
+    if (this.level.bossSpawnY !== undefined && this.level.bossSpawnY >= fromY) {
+      if (bestY === null || this.level.bossSpawnY < bestY) {
+        bestY = this.level.bossSpawnY;
+      }
+    }
+    return bestY;
+  }
+
   private setBoltAssistAnim(anim: BoltAnimName) {
     if (this.boltAssistAnim === anim) return;
+    const prev = this.boltAssistAnim;
     this.boltAssistAnim = anim;
-    this.boltAssistFramePos = 0;
+    // Start immediately on stride frame walk_1 when transitioning from idle (walk_0)
+    this.boltAssistFramePos = prev === 'idle' && anim === 'walk' ? 1 : 0;
     this.boltAssistFrameElapsedMs = 0;
+    this.boltAssistEventsFired = new Set();
   }
 
   private updateBoltAssist(dt: number) {
     if (!this.boltAssistActive || !this.sprites.bolt) return;
+    const aiCfg = this.sprites.bolt.config.aiConfig;
     this.boltAssistTimer += dt;
     this.boltAssistPhaseTimer += dt;
+    if (this.boltAssistDropThroughTimer > 0) {
+      this.boltAssistDropThroughTimer = Math.max(0, this.boltAssistDropThroughTimer - dt);
+    }
+    if (this.boltAssistDecisionTimer > 0) {
+      this.boltAssistDecisionTimer = Math.max(0, this.boltAssistDecisionTimer - dt);
+    }
+    if (this.boltAssistJumpCooldown > 0) {
+      this.boltAssistJumpCooldown = Math.max(0, this.boltAssistJumpCooldown - dt);
+    }
+    if (this.boltAssistIdleScanTimer > 0) {
+      this.boltAssistIdleScanTimer = Math.max(0, this.boltAssistIdleScanTimer - dt);
+    }
 
     if (this.boltAssistTimer >= BOLT_ASSIST_DURATION_SEC) {
-      this.spawnDustBurst(this.boltAssistX, this.boltAssistY - 48, 20, '#facc15');
+      this.spawnBoltEffect(
+        'spark_blitz',
+        this.boltAssistX,
+        this.boltAssistY - 40,
+        this.boltAssistDir === 1 ? 'right' : 'left',
+        { x: 0, y: 0 },
+        0.25,
+      );
       this.boltAssistActive = false;
       this.boltAssistTimer = 0;
       this.emitHudSnapshot();
       return;
     }
 
-    const groundY = this.level.bossSpawnY ?? this.py;
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
     const minX = 36;
     const maxX = Math.max(minX + 60, this.level.worldWidth - 36);
-
-    // Find active boss or nearest enemy within assist range
     const liveBoss = this.boss && this.boss.anim !== 'defeat' ? this.boss : null;
     let targetX: number | null = null;
+    let targetY: number = groundY;
     if (liveBoss) {
       targetX = liveBoss.x;
+      targetY = liveBoss.y;
     } else if (this.level.hazards.length > 0) {
       let nearestDist = 480;
       for (const h of this.level.hazards) {
@@ -4163,6 +4777,7 @@ export class GameEngine {
         if (d < nearestDist) {
           nearestDist = d;
           targetX = h.x;
+          targetY = h.y;
         }
       }
     }
@@ -4178,30 +4793,27 @@ export class GameEngine {
       secondHazardDmg?: number;
       blink?: boolean;
     }> = [
-      { anim: 'kedip', duration: 0.5, hitTime: 0.14, bossDmg: 6, hazardDmg: 24, blink: true },
-      { anim: 'pukul', duration: 0.42, hitTime: 0.16, bossDmg: 3, hazardDmg: 16 },
-      { anim: 'tendang', duration: 0.46, hitTime: 0.18, bossDmg: 4, hazardDmg: 20 },
+      { anim: 'thunder_blink', duration: 0.62, hitTime: 0.16, bossDmg: 6, hazardDmg: 24, blink: true },
       {
-        anim: 'serang_beruntun',
-        duration: 0.58,
+        anim: 'rapid_strike',
+        duration: 0.64,
         hitTime: 0.16,
         bossDmg: 3,
-        hazardDmg: 14,
+        hazardDmg: 16,
         secondHitTime: 0.34,
-        secondBossDmg: 3,
-        secondHazardDmg: 14,
+        secondBossDmg: 4,
+        secondHazardDmg: 18,
       },
     ];
 
     if (this.boltAssistState === 'attack') {
       const move = attackMoves[this.boltAssistAttackIndex % attackMoves.length];
-      this.boltAssistY = groundY;
+      const facingStr: 'right' | 'left' = this.boltAssistDir === 1 ? 'right' : 'left';
 
-      // Cancel back into chase/follow early if target died
       if (targetX === null && this.boltAssistPhaseTimer >= 0.24) {
         this.boltAssistState = 'follow';
         this.boltAssistPhaseTimer = 0;
-        this.setBoltAssistAnim('idle');
+        this.setBoltAssistAnim(this.boltAssistGrounded ? 'idle' : 'fall');
       } else {
         if (targetX !== null && !this.boltAssistAttackHitDone) {
           this.boltAssistDir = targetX >= this.boltAssistX ? 1 : -1;
@@ -4209,6 +4821,11 @@ export class GameEngine {
         if (!this.boltAssistAttackHitDone && this.boltAssistPhaseTimer >= move.hitTime) {
           this.boltAssistAttackHitDone = true;
           this.applyBoltAssistStrike(move.bossDmg, move.hazardDmg, Boolean(move.blink));
+          if (move.blink) {
+            this.spawnBoltEffect('thunderbolt', this.boltAssistX, this.boltAssistY, facingStr, { x: 40, y: 0 }, 0.26);
+          } else {
+            this.spawnBoltEffect('spark_blitz', this.boltAssistX + this.boltAssistDir * 44, this.boltAssistY - 52, facingStr, { x: 0, y: 0 }, 0.18);
+          }
         }
         if (
           move.secondHitTime !== undefined &&
@@ -4221,6 +4838,7 @@ export class GameEngine {
             move.secondHazardDmg ?? move.hazardDmg,
             false,
           );
+          this.spawnBoltEffect('lightning_arc', this.boltAssistX + this.boltAssistDir * 48, this.boltAssistY - 48, facingStr, { x: 0, y: 0 }, 0.18);
         }
         if (this.boltAssistPhaseTimer >= move.duration) {
           this.boltAssistAttackIndex = (this.boltAssistAttackIndex + 1) % attackMoves.length;
@@ -4228,6 +4846,7 @@ export class GameEngine {
           this.boltAssistPhaseTimer = 0;
           this.boltAssistAttackHitDone = false;
           this.boltAssistSecondHitDone = false;
+          this.setBoltAssistAnim(this.boltAssistGrounded ? 'idle' : 'fall');
         }
       }
     } else if (targetX !== null) {
@@ -4235,65 +4854,350 @@ export class GameEngine {
       const dx = targetX - this.boltAssistX;
       const dist = Math.abs(dx);
       this.boltAssistDir = dx >= 0 ? 1 : -1;
-      this.boltAssistY = groundY;
+      const facingStr: 'right' | 'left' = this.boltAssistDir === 1 ? 'right' : 'left';
 
       if (dist > 250 && this.boltAssistPhaseTimer >= 0.22) {
-        // Lightning blink into strike range
         const oldX = this.boltAssistX;
-        this.spawnDustBurst(oldX, this.boltAssistY - 48, 12, '#facc15');
+        const oldY = this.boltAssistY;
+        this.spawnBoltEffect('lightning_trail', oldX, oldY - 52, facingStr, { x: 0, y: 0 }, 0.2);
         this.boltAssistX = Math.max(
           minX,
           Math.min(maxX, targetX - this.boltAssistDir * 68),
         );
-        this.spawnLightningBolt(oldX, this.boltAssistY - 58, this.boltAssistX, this.boltAssistY - 58, 0.2);
-        this.spawnDustBurst(this.boltAssistX, this.boltAssistY - 48, 12, '#fef9c3');
+        this.boltAssistY = targetY;
+        this.boltAssistVy = 0;
+        this.boltAssistGrounded = true;
+        this.spawnLightningBolt(oldX, oldY - 54, this.boltAssistX, this.boltAssistY - 54, 0.2);
+        this.spawnBoltEffect('spark_blitz', this.boltAssistX, this.boltAssistY - 44, facingStr, { x: 0, y: 0 }, 0.2);
         gameAudio.playArchmageCast('blink');
       } else if (dist > 82) {
-        this.setBoltAssistAnim('lari');
+        if (this.boltAssistGrounded) {
+          const probeX = this.boltAssistX + this.boltAssistDir * 24;
+          const hasFloorAhead =
+            (this.level.bossSpawnY !== undefined && Math.abs(this.boltAssistY - groundY) <= 12) ||
+            this.level.platforms.some((p) => {
+              if (probeX < p.x - 4 || probeX > p.x + p.w + 4) return false;
+              const sy = this.getBoltPlatformSurfaceYAt(p, probeX);
+              return sy >= this.boltAssistY - 26 && sy <= this.boltAssistY + 46;
+            });
+          const shouldJumpUp = targetY < this.boltAssistY - 42 && dist < 210;
+          const chasmAhead = !hasFloorAhead && dist > 90;
+          if (this.boltAssistJumpCooldown <= 0 && (shouldJumpUp || chasmAhead)) {
+            this.boltAssistVy = -655;
+            this.boltAssistGrounded = false;
+            this.boltAssistJumpCooldown = 0.36;
+            this.setBoltAssistAnim('jump');
+            this.spawnDustBurst(this.boltAssistX, this.boltAssistY - 2, 8, '#fef08a');
+          } else {
+            this.setBoltAssistAnim('run');
+          }
+        }
         this.boltAssistX = Math.max(
           minX,
-          Math.min(maxX, this.boltAssistX + this.boltAssistDir * 390 * dt),
+          Math.min(maxX, this.boltAssistX + this.boltAssistDir * 370 * dt),
         );
       }
 
-      if (Math.abs(targetX - this.boltAssistX) <= 84) {
+      if (Math.abs(targetX - this.boltAssistX) <= 84 && Math.abs(targetY - this.boltAssistY) <= 72) {
         const move = attackMoves[this.boltAssistAttackIndex % attackMoves.length];
         this.boltAssistState = 'attack';
         this.boltAssistPhaseTimer = 0;
         this.boltAssistAttackHitDone = false;
         this.boltAssistSecondHitDone = false;
-        this.boltAssistAnim = move.anim;
-        this.boltAssistFramePos = 0;
-        this.boltAssistFrameElapsedMs = 0;
+        this.setBoltAssistAnim(move.anim);
       }
     } else {
-      // No target nearby: stay beside Arif until timer expires
+      // Autonomous exploration / companion AI: thinks for itself, never mirrors player jumps or facing
       this.boltAssistState = 'follow';
-      const playerDir: 1 | -1 = this.facing === 'right' ? 1 : -1;
-      const desiredX = Math.max(minX, Math.min(maxX, this.px - playerDir * 68));
-      const dx = desiredX - this.boltAssistX;
-      this.boltAssistY = this.py;
-      if (Math.abs(dx) > 22) {
+
+      // Track Arif's grounded platform anchor rather than reacting to Arif's mid-air jumps
+      if (this.grounded) {
+        this.boltAssistPlayerAnchorX = this.px;
+        this.boltAssistPlayerAnchorY = this.py;
+      } else if (Math.abs(this.px - this.boltAssistPlayerAnchorX) > 125) {
+        this.boltAssistPlayerAnchorX = this.px;
+        const belowPlayer = this.findBoltLandingSurfaceBelow(this.px, this.py - 8);
+        if (belowPlayer !== null) {
+          this.boltAssistPlayerAnchorY = belowPlayer;
+        }
+      }
+
+      const anchorX = this.boltAssistPlayerAnchorX;
+      const anchorY = this.boltAssistPlayerAnchorY;
+      const distFromAnchor = Math.abs(anchorX - this.boltAssistGoalX);
+      const heightFromAnchor = Math.abs(anchorY - this.boltAssistGoalY);
+
+      // Re-evaluate goal on independent AI cooldown (or if Arif actually moved far onto another island)
+      if (this.boltAssistDecisionTimer <= 0 || distFromAnchor > 195 || heightFromAnchor > 96) {
+        this.boltAssistDecisionTimer = 0.45 + Math.random() * 0.35;
+        this.boltAssistFlankSide = this.boltAssistX >= anchorX ? 1 : -1;
+
+        const candidates: Array<{ x: number; y: number; score: number }> = [];
+        const currentPlat = this.boltAssistGrounded
+          ? this.findBoltSupportPlatformAt(this.boltAssistX, this.boltAssistY, 14)
+          : null;
+
+        // 1. Stay on current footing if already within comfortable range of Arif's grounded platform
+        if (
+          currentPlat &&
+          Math.abs(this.boltAssistX - anchorX) <= 145 &&
+          Math.abs(this.boltAssistY - anchorY) <= 68
+        ) {
+          const pad = Math.min(22, currentPlat.w * 0.25);
+          const safeX = Math.max(
+            minX,
+            Math.min(maxX, Math.max(currentPlat.x + pad, Math.min(currentPlat.x + currentPlat.w - pad, this.boltAssistX))),
+          );
+          candidates.push({
+            x: safeX,
+            y: this.getBoltPlatformSurfaceYAt(currentPlat, safeX),
+            score: 88,
+          });
+        }
+
+        // 2. Evaluate nearby platforms around Arif's anchor so Bolt picks smart flanking spots
+        for (const p of this.level.platforms) {
+          const pCenterX = p.x + p.w * 0.5;
+          if (Math.abs(pCenterX - anchorX) > 260 && (anchorX < p.x - 160 || anchorX > p.x + p.w + 160)) {
+            continue;
+          }
+          const pad = Math.min(22, p.w * 0.22);
+          const pMinX = Math.max(minX, p.x + pad);
+          const pMaxX = Math.min(maxX, p.x + p.w - pad);
+          if (pMaxX < pMinX) continue;
+
+          // Consider a spot flanking Arif at ~84px on Bolt's side, or platform center for small islands
+          const rawSpot =
+            anchorX >= pMinX - 40 && anchorX <= pMaxX + 40
+              ? anchorX + this.boltAssistFlankSide * 86
+              : pCenterX;
+          const spotX = Math.max(pMinX, Math.min(pMaxX, rawSpot));
+          const spotY = this.getBoltPlatformSurfaceYAt(p, spotX);
+
+          const distToAnchorX = Math.abs(spotX - anchorX);
+          const distToAnchorY = Math.abs(spotY - anchorY);
+          if (distToAnchorY > 135) continue;
+
+          let score = 60;
+          if (distToAnchorX >= 68 && distToAnchorX <= 132) score += 26;
+          else if (distToAnchorX < 42) score -= 18;
+          else if (distToAnchorX > 180) score -= 20;
+
+          if (distToAnchorY <= 24) score += 24;
+          else if (distToAnchorY <= 84) score += 8;
+          else score -= 18;
+
+          // Slight preference for staying near current elevation to avoid hopping needlessly
+          if (Math.abs(spotY - this.boltAssistY) <= 24) score += 12;
+          // Small variety bonus for adjacent overlooking platforms in Kuil Mana
+          if (spotY < anchorY - 20 && spotY >= anchorY - 82 && distToAnchorX <= 145) score += 10;
+
+          candidates.push({ x: spotX, y: spotY, score: score + Math.random() * 6 });
+        }
+
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => b.score - a.score);
+          this.boltAssistGoalX = candidates[0].x;
+          this.boltAssistGoalY = candidates[0].y;
+        } else {
+          this.boltAssistGoalX = Math.max(
+            minX,
+            Math.min(maxX, anchorX + this.boltAssistFlankSide * Math.min(92, aiCfg.followDistancePx || 120)),
+          );
+          this.boltAssistGoalY = anchorY;
+        }
+      }
+
+      const dx = this.boltAssistGoalX - this.boltAssistX;
+      const dy = this.boltAssistGoalY - this.boltAssistY;
+      const absDx = Math.abs(dx);
+
+      // Hysteresis so Bolt walks smoothly through walk_0..walk_3 without jittering back to idle
+      if (!this.boltAssistMoving) {
+        if (absDx > 22) {
+          this.boltAssistMoving = true;
+        }
+      } else if (absDx <= 8) {
+        this.boltAssistMoving = false;
+      }
+
+      if (this.boltAssistMoving) {
         this.boltAssistDir = dx >= 0 ? 1 : -1;
-        this.setBoltAssistAnim('lari');
+        const useRun = absDx > 145 || Math.abs(this.px - this.boltAssistX) > 210;
+        const speed = useRun ? 335 : absDx > 65 ? 235 : 210;
+        const stepX = Math.min(absDx, speed * dt);
         this.boltAssistX = Math.max(
           minX,
-          Math.min(maxX, this.boltAssistX + this.boltAssistDir * 300 * dt),
+          Math.min(maxX, this.boltAssistX + this.boltAssistDir * stepX),
         );
+        if (this.boltAssistGrounded && this.boltAssistAnim !== 'land') {
+          this.setBoltAssistAnim(useRun ? 'run' : 'walk');
+        }
       } else {
-        this.boltAssistDir = playerDir;
-        this.setBoltAssistAnim('idle');
+        // Independent look behavior while idle: occasionally glance/scan instead of copying Arif's facing
+        if (this.boltAssistIdleScanTimer <= 0) {
+          this.boltAssistIdleScanTimer = 1.4 + Math.random() * 1.1;
+          if (Math.abs(this.px - this.boltAssistX) > 48 && Math.random() < 0.72) {
+            this.boltAssistDir = this.px >= this.boltAssistX ? 1 : -1;
+          } else {
+            this.boltAssistDir = this.boltAssistDir === 1 ? -1 : 1;
+          }
+        }
+        if (this.boltAssistGrounded && this.boltAssistAnim !== 'land') {
+          this.setBoltAssistAnim('idle');
+        }
+      }
+
+      // Independent jumping / drop-through (driven ONLY by Bolt's own path, never copying Arif's jumps)
+      if (this.boltAssistGrounded && this.boltAssistJumpCooldown <= 0) {
+        const currentPlat = this.findBoltSupportPlatformAt(this.boltAssistX, this.boltAssistY, 14);
+        const probeX = this.boltAssistX + this.boltAssistDir * 24;
+        const hasFloorAhead =
+          (this.level.bossSpawnY !== undefined && Math.abs(this.boltAssistY - groundY) <= 12) ||
+          this.level.platforms.some((p) => {
+            if (probeX < p.x - 4 || probeX > p.x + p.w + 4) return false;
+            const sy = this.getBoltPlatformSurfaceYAt(p, probeX);
+            return sy >= this.boltAssistY - 26 && sy <= this.boltAssistY + 46;
+          });
+
+        const chasmAhead = this.boltAssistMoving && !hasFloorAhead && absDx > 24;
+        const needClimbGoal = dy < -38 && absDx < 155;
+
+        if (chasmAhead || needClimbGoal) {
+          this.boltAssistVy = -655;
+          this.boltAssistGrounded = false;
+          this.boltAssistJumpCooldown = 0.36;
+          this.setBoltAssistAnim('jump');
+          this.spawnDustBurst(this.boltAssistX, this.boltAssistY - 2, 8, '#fef08a');
+        } else if (aiCfg.canDropThrough && currentPlat?.oneWay && dy > 42) {
+          this.boltAssistDropThroughTimer = (aiCfg.dropThroughDurationMs ?? 260) / 1000;
+          this.boltAssistGrounded = false;
+          this.boltAssistVy = 80;
+          this.setBoltAssistAnim('fall');
+        }
+      }
+
+      // Stuck or very-far catch-up blink (land on Arif's grounded platform anchor, not mid-air)
+      const movedAssist = Math.abs(this.boltAssistX - this.boltAssistLastX);
+      if (movedAssist < 1.5 && (absDx > 85 || Math.abs(dy) > 75)) {
+        this.boltAssistStuckTimer += dt;
+      } else {
+        this.boltAssistStuckTimer = 0;
+      }
+      this.boltAssistLastX = this.boltAssistX;
+
+      const tooFarFromPlayer =
+        this.grounded &&
+        Math.hypot(this.px - this.boltAssistX, this.py - this.boltAssistY) > 370;
+      if (tooFarFromPlayer || this.boltAssistStuckTimer > 0.78) {
+        this.boltAssistStuckTimer = 0;
+        const oldX = this.boltAssistX;
+        const oldY = this.boltAssistY;
+        const facingStr: 'right' | 'left' = this.boltAssistDir === 1 ? 'right' : 'left';
+        const blinkX = Math.max(minX, Math.min(maxX, anchorX + this.boltAssistFlankSide * 78));
+        const blinkPlatY = this.findBoltLandingSurfaceBelow(blinkX, anchorY - 14);
+        this.spawnBoltEffect('lightning_trail', oldX, oldY - 46, facingStr, { x: 0, y: 0 }, 0.2);
+        this.boltAssistX = blinkX;
+        this.boltAssistY = blinkPlatY !== null && blinkPlatY - anchorY <= 90 ? blinkPlatY : anchorY;
+        this.boltAssistVy = 0;
+        this.boltAssistGrounded = true;
+        this.boltAssistGoalX = this.boltAssistX;
+        this.boltAssistGoalY = this.boltAssistY;
+        this.boltAssistMoving = false;
+        this.spawnLightningBolt(oldX, oldY - 54, this.boltAssistX, this.boltAssistY - 54, 0.2);
+        this.spawnBoltEffect('spark_blitz', this.boltAssistX, this.boltAssistY - 44, facingStr, { x: 0, y: 0 }, 0.2);
+        gameAudio.playArchmageCast('blink');
       }
     }
 
-    const next = this.advanceBoltFrame(
-      this.boltAssistAnim,
-      this.boltAssistFramePos,
-      this.boltAssistFrameElapsedMs,
-      dt,
-    );
-    this.boltAssistFramePos = next.framePos;
-    this.boltAssistFrameElapsedMs = next.elapsedMs;
+    // Platform & vertical physics for Bolt Assist (supports floating islands, stairs, ground, sanctuary)
+    const wasAssistGrounded = this.boltAssistGrounded;
+    if (this.boltAssistState !== 'attack') {
+      if (!this.boltAssistGrounded) {
+        const prevY = this.boltAssistY;
+        this.boltAssistVy = Math.min(MAX_FALL_SPEED, this.boltAssistVy + GRAVITY * dt);
+        this.boltAssistY += this.boltAssistVy * dt;
+
+        if (this.boltAssistVy >= 0) {
+          for (const p of this.level.platforms) {
+            if (p.oneWay && this.boltAssistDropThroughTimer > 0) continue;
+            if (this.boltAssistX < p.x - 8 || this.boltAssistX > p.x + p.w + 8) continue;
+            const surfY = this.getBoltPlatformSurfaceYAt(p, this.boltAssistX);
+            if (prevY <= surfY + 14 && this.boltAssistY >= surfY) {
+              this.boltAssistY = surfY;
+              this.boltAssistVy = 0;
+              this.boltAssistGrounded = true;
+              break;
+            }
+          }
+          if (!this.boltAssistGrounded && this.level.bossSpawnY !== undefined && this.boltAssistY >= groundY) {
+            this.boltAssistY = groundY;
+            this.boltAssistVy = 0;
+            this.boltAssistGrounded = true;
+          }
+        }
+
+        // Recover with yellow lightning blink if Bolt fell into a chasm below islands
+        if (this.boltAssistY > LOGICAL_HEIGHT + 70) {
+          const oldX = this.boltAssistX;
+          const oldY = this.boltAssistY;
+          const facingStr: 'right' | 'left' = this.boltAssistDir === 1 ? 'right' : 'left';
+          this.spawnBoltEffect('lightning_trail', oldX, oldY - 40, facingStr, { x: 0, y: 0 }, 0.2);
+          this.boltAssistX = Math.max(minX, Math.min(maxX, this.px - (this.facing === 'right' ? 1 : -1) * 64));
+          this.boltAssistY = this.py;
+          this.boltAssistVy = 0;
+          this.boltAssistGrounded = this.grounded;
+          this.spawnLightningBolt(oldX, LOGICAL_HEIGHT - 20, this.boltAssistX, this.boltAssistY - 54, 0.2);
+          this.spawnBoltEffect('spark_blitz', this.boltAssistX, this.boltAssistY - 44, facingStr, { x: 0, y: 0 }, 0.2);
+          gameAudio.playArchmageCast('blink');
+        }
+      } else {
+        const support = this.findBoltSupportPlatformAt(this.boltAssistX, this.boltAssistY, 14);
+        if (support) {
+          this.boltAssistY = this.getBoltPlatformSurfaceYAt(support, this.boltAssistX);
+        } else if (this.level.bossSpawnY === undefined || Math.abs(this.boltAssistY - groundY) > 10) {
+          this.boltAssistGrounded = false;
+          this.setBoltAssistAnim('fall');
+        }
+      }
+    }
+
+    if (!wasAssistGrounded && this.boltAssistGrounded && this.boltAssistState !== 'attack') {
+      const facingStr: 'right' | 'left' = this.boltAssistDir === 1 ? 'right' : 'left';
+      this.spawnBoltEffect('ground_burst', this.boltAssistX, this.boltAssistY, facingStr, { x: 0, y: 0 }, 0.2);
+      this.spawnDustBurst(this.boltAssistX, this.boltAssistY - 2, 7, '#cbe8b4');
+      if (!this.boltAssistMoving) {
+        this.setBoltAssistAnim('land');
+      } else {
+        this.setBoltAssistAnim(Math.abs(this.px - this.boltAssistX) > 135 ? 'run' : 'walk');
+      }
+    }
+
+    // Advance active animation sequence (using jump/fall airborne poses when off ground)
+    if (!this.boltAssistGrounded && this.boltAssistState !== 'attack') {
+      if (this.boltAssistVy < 0) {
+        if (this.boltAssistAnim !== 'jump') this.setBoltAssistAnim('jump');
+        this.boltAssistFramePos = this.getBoltJumpFrameForVy(this.boltAssistVy);
+        this.boltAssistFrameElapsedMs = 0;
+      } else {
+        if (this.boltAssistAnim !== 'fall') this.setBoltAssistAnim('fall');
+        const next = this.advanceBoltFrame('fall', this.boltAssistFramePos, this.boltAssistFrameElapsedMs, dt);
+        this.boltAssistFramePos = next.framePos;
+        this.boltAssistFrameElapsedMs = next.elapsedMs;
+      }
+    } else {
+      const next = this.advanceBoltFrame(
+        this.boltAssistAnim,
+        this.boltAssistFramePos,
+        this.boltAssistFrameElapsedMs,
+        dt,
+      );
+      this.boltAssistFramePos = next.framePos;
+      this.boltAssistFrameElapsedMs = next.elapsedMs;
+      if (next.finished && this.boltAssistAnim === 'land') {
+        this.setBoltAssistAnim(this.boltAssistMoving ? 'walk' : next.nextAnim ?? 'idle');
+      }
+    }
   }
 
   private updateSkyWarnings(dt: number) {
@@ -4359,6 +5263,17 @@ export class GameEngine {
       if (proj.kind === 'laser' || proj.kind === 'boulder') {
         const pCfg = cfg.projectiles[proj.kind];
         hitRect = this.getScaledBossBox(proj.x, proj.y, proj.dir, pCfg.hitbox);
+      } else if (proj.kind === 'spectral_wave') {
+        const fbScale = this.getFinalBossScale();
+        const efDef = this.sprites.finalBoss?.config.effects.frames[0];
+        const w = (efDef?.width ?? 152) * fbScale;
+        const h = (efDef?.height ?? 129) * fbScale * 0.62;
+        hitRect = {
+          left: proj.x - w * 0.42,
+          top: proj.y - h * 0.5,
+          right: proj.x + w * 0.42,
+          bottom: proj.y + h * 0.5,
+        };
       } else if (
         proj.kind === 'sky_shard' ||
         proj.kind === 'meteor_shard' ||
@@ -4384,27 +5299,30 @@ export class GameEngine {
       ) {
         if (this.invulnTimer <= 0) {
           const dmg =
-            proj.kind === 'boulder' ||
+            proj.damage ??
+            (proj.kind === 'boulder' ||
             proj.kind === 'sky_shard' ||
             proj.kind === 'meteor_shard' ||
             proj.kind === 'lightning_bolt' ||
             proj.kind === 'abyss_shard'
               ? 25
-              : 20;
+              : 20);
           this.applyDamage(dmg, false, proj.dir);
         }
         const burstCol =
-          proj.kind === 'sky_shard' || proj.kind === 'arcane_orb' || proj.kind === 'scythe_wave'
-            ? '#e879f9'
-            : proj.kind === 'ember_fireball' || proj.kind === 'meteor_shard'
-              ? '#f97316'
-              : proj.kind === 'lightning_bolt' || proj.kind === 'volt_wave'
-                ? '#facc15'
-                : proj.kind === 'abyss_shard' || proj.kind === 'soul_orb'
-                  ? '#a855f7'
-                  : proj.kind === 'laser' || proj.kind === 'frost_wave' || proj.kind === 'volt_orb'
-                    ? '#67e8f9'
-                    : '#a8a29e';
+          proj.kind === 'spectral_wave'
+            ? '#2dd4bf'
+            : proj.kind === 'sky_shard' || proj.kind === 'arcane_orb' || proj.kind === 'scythe_wave'
+              ? '#e879f9'
+              : proj.kind === 'ember_fireball' || proj.kind === 'meteor_shard'
+                ? '#f97316'
+                : proj.kind === 'lightning_bolt' || proj.kind === 'volt_wave'
+                  ? '#facc15'
+                  : proj.kind === 'abyss_shard' || proj.kind === 'soul_orb'
+                    ? '#a855f7'
+                    : proj.kind === 'laser' || proj.kind === 'frost_wave' || proj.kind === 'volt_orb'
+                      ? '#67e8f9'
+                      : '#a8a29e';
         this.spawnDustBurst(proj.x, proj.y, 12, burstCol);
         this.bossProjectiles.splice(i, 1);
         continue;
@@ -4881,7 +5799,10 @@ export class GameEngine {
       drawSkyWarning(ctx, warn, this.camX, this.simTime);
     }
     this.drawBoss(ctx);
+    this.drawHomeCrystal(ctx);
     this.drawBoltAssist(ctx);
+    this.drawBoltCompanion(ctx);
+    this.drawBoltEffects(ctx);
     this.drawLightningBolts(ctx);
 
     // 7. Player Sprite (exact pivot placement + horizontal flip around pivot)
@@ -4971,13 +5892,17 @@ export class GameEngine {
     const boss = this.boss;
     if (!boss) return;
 
+    if (boss.kind === 'final_boss') {
+      this.drawFinalBoss(ctx, boss);
+      return;
+    }
     if (boss.kind === 'bolt') {
       this.drawBoltSprite(
         ctx,
         boss.x,
         boss.y,
         boss.facing,
-        boss.boltAnim ?? (boss.anim === 'defeat' ? 'kalah' : 'idle'),
+        boss.boltAnim ?? (boss.anim === 'defeat' ? 'defeat' : 'idle'),
         boss.boltFramePos ?? 0,
         boss.hurtFlashTimer,
         boss.chilledTimer,
@@ -5109,23 +6034,34 @@ export class GameEngine {
   ) {
     const boltAssets = this.sprites.bolt;
     if (!boltAssets) return;
-    const frames = boltAssets.frames[animName] ?? boltAssets.frames.idle;
-    const frameCanvas = frames[Math.min(Math.max(0, framePos), frames.length - 1)];
+    const seqName = this.resolveBoltSeqName(animName);
+    const seqDef = boltAssets.config.character.sequences[seqName];
+    const frameIdx = this.resolveBoltCharacterFrameIndex(animName, framePos);
+    const frameCanvas = boltAssets.characterFrames[frameIdx];
     if (!frameCanvas) return;
 
-    const cfg = boltAssets.config;
-    const pivX = Math.round(cfg.pivot[0] * BOLT_SCALE);
-    const pivY = Math.round(cfg.pivot[1] * BOLT_SCALE);
-    const drawW = Math.round(cfg.frameWidth * BOLT_SCALE);
-    const drawH = Math.round(cfg.frameHeight * BOLT_SCALE);
+    const cfg = boltAssets.config.character;
+    const scale = this.getBoltScale();
+    const pivX = Math.round(cfg.pivot[0] * scale);
+    const pivY = Math.round(cfg.pivot[1] * scale);
+    const drawW = Math.round(cfg.frameWidth * scale);
+    const drawH = Math.round(cfg.frameHeight * scale);
+    // Apply lightweight procedural bob for idle sequence (bobPx, periodMs)
+    const bobPx =
+      seqDef?.procedural && seqDef.procedural.periodMs > 0
+        ? Math.sin((this.simTime * 1000 * Math.PI * 2) / seqDef.procedural.periodMs) *
+          seqDef.procedural.bobPx *
+          scale
+        : 0;
     const sx = Math.round(worldX - this.camX);
-    const sy = Math.round(worldY);
+    const sy = Math.round(worldY + bobPx);
 
-    // Ground contact shadow
+    // Ground contact shadow only (no translucent aura boxes)
     ctx.fillStyle = defeated ? 'rgba(18, 28, 22, 0.25)' : 'rgba(18, 28, 22, 0.36)';
-    ctx.fillRect(sx - 28, sy - 4, 56, 6);
+    ctx.fillRect(sx - 28, Math.round(worldY) - 4, 56, 6);
 
     ctx.save();
+    ctx.imageSmoothingEnabled = false;
     ctx.translate(sx, sy);
     if (facing === 'left') {
       ctx.scale(-1, 1);
@@ -5152,14 +6088,925 @@ export class GameEngine {
     }
   }
 
+  private updateFinalBoss(dt: number, boss: BossState) {
+    const fb = this.sprites.finalBoss;
+    if (!fb) return;
+    const cfg = fb.config;
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    const arenaMin = Math.max(110, this.level.arenaMinX ?? 110);
+    const arenaMax = Math.min(this.level.worldWidth - 110, this.level.arenaMaxX ?? this.level.worldWidth - 110);
+    const scale = this.getFinalBossScale();
+    const minFlyY = groundY - 120;
+    const maxFlyY = groundY - 6;
+
+    if (boss.staggerCooldown > 0) {
+      boss.staggerCooldown = Math.max(0, boss.staggerCooldown - dt);
+    }
+
+    // Tick per-attack hitCooldownMs map
+    if (!boss.finalHitCooldowns) boss.finalHitCooldowns = {};
+    for (const k of Object.keys(boss.finalHitCooldowns)) {
+      const nextVal = boss.finalHitCooldowns[k] - dt * 1000;
+      if (nextVal <= 0) delete boss.finalHitCooldowns[k];
+      else boss.finalHitCooldowns[k] = nextVal;
+    }
+
+    // Tick spawned sprite effects (e.g. spectral_blades flash on release)
+    if (boss.finalActiveEffects && boss.finalActiveEffects.length > 0) {
+      for (let i = boss.finalActiveEffects.length - 1; i >= 0; i--) {
+        const ef = boss.finalActiveEffects[i];
+        ef.timer -= dt;
+        if (ef.timer <= 0) {
+          boss.finalActiveEffects.splice(i, 1);
+        }
+      }
+    }
+
+    const anim: FinalBossAnimName = boss.finalAnim ?? 'idle';
+    const seqDef = cfg.character.sequences[anim] ?? cfg.character.sequences.idle;
+    const phaseKey = (boss.finalPhase ?? 1) === 2 ? 'fase2' : 'fase1';
+    const phaseCfg = cfg.phasesConfig[phaseKey];
+    const chillMult = boss.chilledTimer > 0 ? 0.72 : 1.0;
+    const speedMult =
+      anim === 'phase2' || anim === 'defeat' || anim === 'stagger' || anim === 'teleport'
+        ? 1.0
+        : phaseCfg.speedMultiplier * chillMult;
+
+    // Flight altitude control: flies smoothly across low, mid, and high air bands; swoops during scythe; descends on defeat
+    let desiredY = boss.archTargetY || groundY - 72;
+    let flySpeedY = (boss.finalPhase === 2 ? 195 : 145) * chillMult;
+    if (anim === 'defeat') {
+      desiredY = groundY;
+      flySpeedY = 230;
+    } else if (anim === 'phase2') {
+      desiredY = groundY - 92;
+      flySpeedY = 240;
+    } else if (anim === 'scythe') {
+      // Swoop down/up to match Arif's elevation for aggressive aerial & platform slashes
+      desiredY = Math.max(minFlyY, Math.min(maxFlyY, this.py + 8));
+      flySpeedY = (boss.finalPhase === 2 ? 330 : 250) * chillMult;
+      const swoopDir = this.px >= boss.x ? 1 : -1;
+      const distToArif = Math.abs(this.px - boss.x);
+      if (distToArif > 110 && (boss.finalSeqIndex ?? 0) <= 1) {
+        boss.x = Math.max(
+          arenaMin + 60,
+          Math.min(arenaMax - 60, boss.x + swoopDir * (boss.finalPhase === 2 ? 185 : 135) * chillMult * dt),
+        );
+      }
+    } else {
+      desiredY = Math.max(minFlyY, Math.min(maxFlyY, desiredY));
+    }
+
+    const hoverAmp = anim === 'idle' || anim === 'advance' || anim === 'special' ? 7 : 0;
+    const targetWithBob =
+      anim === 'defeat'
+        ? groundY
+        : Math.max(minFlyY - 6, Math.min(groundY - 2, desiredY + Math.sin(this.simTime * 3.1) * hoverAmp));
+    const dyFlight = targetWithBob - boss.y;
+    boss.y += Math.sign(dyFlight) * Math.min(Math.abs(dyFlight), flySpeedY * dt);
+
+    // Subtle wing-draft pixel particles while hovering in flight
+    if (anim !== 'defeat' && boss.y < groundY - 28 && Math.random() < dt * 7) {
+      this.spawnDustBurst(
+        boss.x + (Math.random() - 0.5) * 90,
+        boss.y - 45 * scale,
+        1,
+        boss.finalPhase === 2 ? '#c084fc' : '#2dd4bf',
+      );
+    }
+
+    const seqIdx = Math.min(seqDef.sequence.length - 1, Math.max(0, boss.finalSeqIndex ?? 0));
+    const curStep = seqDef.sequence[seqIdx];
+    const firedSet = boss.finalEventsFired ?? (boss.finalEventsFired = new Set<string>());
+
+    // Fire frame-level sequence events once per entry into this sequence frame
+    for (let eIdx = 0; eIdx < seqDef.events.length; eIdx++) {
+      const ev = seqDef.events[eIdx];
+      if (ev.frame !== seqIdx) continue;
+      const fireKey = `${anim}_${seqIdx}_${eIdx}`;
+      if (firedSet.has(fireKey)) continue;
+      firedSet.add(fireKey);
+
+      if (ev.type === 'cameraShake' && ev.durationMs) {
+        this.triggerShake(ev.durationMs / 1000, anim === 'phase2' ? 10 : anim === 'scythe' ? 8 : 5);
+        if (anim === 'scythe') {
+          this.spawnDustBurst(boss.x + (boss.facing === 'right' ? 80 : -80), boss.y - 12, 16, '#c084fc');
+        }
+      } else if (ev.type === 'cameraZoom' && ev.zoom) {
+        this.startCameraZoom(ev.zoom, ev.easeMs ?? 300);
+        // Summon abyss sky strikes during ultimate_channel release (frame 2 of special)
+        if (anim === 'special' && !this.trainingMode) {
+          const strikeCount = boss.finalPhase === 2 ? 4 : 2;
+          for (let k = 0; k < strikeCount; k++) {
+            const spread = (k - (strikeCount - 1) / 2) * 145 + (Math.random() - 0.5) * 40;
+            const wx = Math.max(arenaMin + 30, Math.min(arenaMax - 30, this.px + spread));
+            this.skyWarnings.push({
+              id: this.nextProjectileId++,
+              kind: 'abyss',
+              x: wx,
+              targetY: groundY,
+              timer: 0.72,
+              maxTimer: 0.72,
+            });
+          }
+          gameAudio.playArchmageCast('rain');
+        }
+      } else if (ev.type === 'spawnEffect' && ev.effect) {
+        const efDef = cfg.effects.frames.find((f) => f.name === ev.effect);
+        if (efDef) {
+          const offset = ev.offset ?? efDef.offset;
+          // Exact JSON flip rule: x' = -(offset.x + effect.width) when facing left
+          const localX = boss.facing === 'right' ? offset.x : -(offset.x + efDef.width);
+          const worldX = boss.x + localX * scale;
+          const worldY = boss.y + offset.y * scale;
+          if (!boss.finalActiveEffects) boss.finalActiveEffects = [];
+          boss.finalActiveEffects.push({
+            name: ev.effect,
+            x: worldX,
+            y: worldY,
+            facing: boss.facing,
+            timer: 0.28,
+            maxTimer: 0.28,
+          });
+        }
+      } else if (ev.type === 'projectile' && ev.attack === 'spectral_wave') {
+        const atkDef = cfg.attacks.spectral_wave;
+        const dir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+        const spawnX = boss.x + dir * (138 * scale);
+        const spawnY = Math.max(76, Math.min(groundY - 62, boss.y - 84 * scale));
+        const spd = ev.speed ?? 380;
+        const aimX = this.px;
+        const aimY = this.py - STAND_H * 0.55;
+        const dxAim = aimX - spawnX;
+        const dyAim = aimY - spawnY;
+        const baseAngle = Math.atan2(dyAim, Math.abs(dxAim) < 40 ? dir * 40 : dxAim);
+        const angles = boss.finalPhase === 2 ? [baseAngle, baseAngle - 0.22, baseAngle + 0.22] : [baseAngle];
+        for (const ang of angles) {
+          const vx = Math.cos(ang) * spd;
+          const vy = Math.sin(ang) * spd;
+          this.bossProjectiles.push({
+            id: this.nextProjectileId++,
+            kind: 'spectral_wave',
+            x: spawnX,
+            y: spawnY,
+            vx,
+            vy,
+            gravity: ev.gravity ?? 0,
+            dir: vx >= 0 ? 1 : -1,
+            age: 0,
+            damage: atkDef.damage,
+            knockbackX: atkDef.knockback.x * dir,
+            knockbackY: atkDef.knockback.y,
+          });
+        }
+        gameAudio.playArchmageCast('orb');
+      }
+    }
+
+    // Active hitbox checks during attack event frames
+    const activeW = this.crouching ? CROUCH_W : STAND_W;
+    const activeH = this.crouching ? CROUCH_H : STAND_H;
+    const pLeft = this.px - activeW / 2;
+    const pRight = this.px + activeW / 2;
+    const pTop = this.py - activeH;
+    const pBottom = this.py;
+
+    if (anim !== 'defeat' && this.invulnTimer <= 0) {
+      for (const ev of seqDef.events) {
+        if (ev.type !== 'hitbox' || !ev.attack || ev.frame !== seqIdx) continue;
+        const atkDef = cfg.attacks[ev.attack];
+        if (!atkDef || boss.finalHitCooldowns[ev.attack]) continue;
+        const hitRect = this.getFinalBossWorldBox(boss, atkDef.hitbox);
+        if (
+          pRight > hitRect.left &&
+          pLeft < hitRect.right &&
+          pBottom > hitRect.top &&
+          pTop < hitRect.bottom
+        ) {
+          boss.finalHitCooldowns[ev.attack] = Math.max(200, atkDef.hitCooldownMs || 350);
+          const knockDir: 1 | -1 = boss.facing === 'right' ? 1 : -1;
+          this.applyDamage(atkDef.damage, false, knockDir);
+          if (atkDef.knockback.y < 0 && this.shieldTimer <= 0) {
+            this.vy = Math.min(this.vy, atkDef.knockback.y * 0.9);
+          }
+          break;
+        }
+      }
+    }
+
+    // Advance sequence timer
+    const stepElapsed = (boss.finalSeqElapsedMs ?? 0) + dt * 1000 * speedMult;
+    if (stepElapsed >= curStep.durationMs) {
+      const nextIdx = seqIdx + 1;
+      if (nextIdx < seqDef.sequence.length) {
+        boss.finalSeqIndex = nextIdx;
+        boss.finalSeqElapsedMs = stepElapsed - curStep.durationMs;
+      } else if (seqDef.loop) {
+        boss.finalSeqIndex = 0;
+        boss.finalSeqElapsedMs = stepElapsed - curStep.durationMs;
+      } else if (anim === 'defeat') {
+        boss.finalSeqElapsedMs = curStep.durationMs;
+        if (!boss.defeatFinished) {
+          boss.defeatFinished = true;
+          boss.defeatHoldTimer = 0;
+          this.spawnDustBurst(boss.x, groundY - 96, 30, '#c084fc');
+          this.spawnDustBurst(boss.x, groundY - 96, 20, '#38bdf8');
+          if (!this.trainingMode && !this.homeCrystal) {
+            this.homeCrystal = {
+              x: Math.max(arenaMin + 60, Math.min(arenaMax - 60, boss.x)),
+              y: groundY - 96,
+              vy: -340,
+              grounded: false,
+              collected: false,
+              age: 0,
+            };
+            this.spawnDustBurst(boss.x, groundY - 88, 28, '#38bdf8');
+            this.spawnDustBurst(boss.x, groundY - 88, 18, '#fef08a');
+            gameAudio.playUpgrade();
+            this.emitHudSnapshot();
+          }
+        } else {
+          boss.defeatHoldTimer += dt;
+          if (Math.random() < dt * 18 && boss.defeatHoldTimer < 1.0) {
+            this.spawnDustBurst(
+              boss.x + (Math.random() - 0.5) * 140,
+              groundY - 40 - Math.random() * 160,
+              2,
+              Math.random() < 0.5 ? '#c084fc' : '#67e8f9',
+            );
+          }
+          if (this.trainingMode && boss.defeatHoldTimer >= 1.35) {
+            boss.hp = boss.maxHp;
+            boss.finalPhase = 1;
+            boss.finalPhase2Done = false;
+            boss.finalHitCooldowns = {};
+            boss.defeatHoldTimer = 0;
+            boss.defeatFinished = false;
+            boss.y = groundY - 72;
+            boss.archTargetY = groundY - 72;
+            this.setBossAnim(boss, 'idle');
+            this.setFinalBossAnim(boss, 'idle');
+            this.spawnDustBurst(boss.x, boss.y - 110, 26, '#c084fc');
+            this.emitHudSnapshot();
+          }
+        }
+      } else {
+        // Sequence finished — ease camera back after special/phase2 and return to idle
+        if (anim === 'special' || anim === 'phase2') {
+          this.startCameraZoom(1.0, 350);
+        }
+        if (anim === 'teleport') {
+          const side: 1 | -1 = this.px < (arenaMin + arenaMax) * 0.5 ? 1 : -1;
+          const dist = 250 + Math.random() * 150;
+          const hoverBands = [groundY - 14, groundY - 78, groundY - 116];
+          const chosenY = hoverBands[Math.floor(Math.random() * hoverBands.length)];
+          boss.x = Math.max(arenaMin + 80, Math.min(arenaMax - 80, this.px + side * dist));
+          boss.y = chosenY;
+          boss.archTargetY = chosenY;
+          boss.facing = this.px >= boss.x ? 'right' : 'left';
+          this.spawnDustBurst(boss.x, boss.y - 110, 20, '#c084fc');
+          gameAudio.playArchmageCast('blink');
+        }
+        this.setFinalBossAnim(boss, seqDef.next ?? 'idle');
+      }
+    } else {
+      boss.finalSeqElapsedMs = stepElapsed;
+    }
+
+    // Autonomous Flying AI when unlocked (idle / advance)
+    if (!seqDef.lockInput && anim !== 'defeat') {
+      boss.facing = this.px >= boss.x ? 'right' : 'left';
+      const distX = Math.abs(this.px - boss.x);
+      const decCd = (boss.finalDecisionCooldown ?? 0.9) - dt;
+      boss.finalDecisionCooldown = decCd;
+
+      if (anim === 'advance') {
+        const moveDir = this.px >= boss.x ? 1 : -1;
+        const advanceSpeed = (boss.finalPhase === 2 ? 225 : 165) * chillMult;
+        boss.x = Math.max(arenaMin + 60, Math.min(arenaMax - 60, boss.x + moveDir * advanceSpeed * dt));
+        // Dynamically track elevated Arif onto the 3 one-way platforms while gliding
+        if (this.py < groundY - 50) {
+          boss.archTargetY = Math.max(minFlyY, groundY - 112);
+        }
+        if (distX <= 200 * (scale / 1.7)) {
+          this.setFinalBossAnim(boss, 'idle');
+        }
+      }
+
+      if (decCd <= 0) {
+        const [minCd, maxCd] = phaseCfg.cooldownMs;
+        boss.finalDecisionCooldown = ((minCd + Math.random() * (maxCd - minCd)) * 0.85) / 1000;
+
+        // Pick a lively aerial altitude on every decision
+        if (this.py < groundY - 60) {
+          boss.archTargetY = Math.random() < 0.7 ? groundY - 112 : groundY - 72;
+        } else {
+          const bands = [groundY - 16, groundY - 74, groundY - 116];
+          boss.archTargetY = bands[Math.floor(Math.random() * bands.length)];
+        }
+
+        // If very far or crowded, aerial blink-teleport to flank Arif
+        if (distX > 490 || (Math.random() < 0.24 && distX < 175)) {
+          this.setFinalBossAnim(boss, 'teleport');
+          this.spawnDustBurst(boss.x, boss.y - 110, 16, '#a855f7');
+          return;
+        }
+
+        // Choose attack from current phase pool
+        const pool = phaseCfg.attackPool;
+        const wantMelee = distX <= 265;
+        const candidates = pool.filter((k) => {
+          if (k === 'ultimate_channel') return (boss.finalPhase ?? 1) === 2 && Math.random() < 0.55;
+          if (wantMelee) return k !== 'spectral_wave' || Math.random() < 0.4;
+          return k === 'spectral_wave' || Math.random() < 0.35;
+        });
+        const chosen: FinalBossAttackKey =
+          (candidates.length > 0 ? candidates : pool)[
+            Math.floor(Math.random() * (candidates.length > 0 ? candidates.length : pool.length))
+          ] ?? 'spectral_wave';
+        boss.finalLastAttack = chosen;
+
+        if (chosen === 'spectral_wave' || chosen === 'ultimate_channel') {
+          this.setFinalBossAnim(boss, 'special');
+        } else if (wantMelee) {
+          this.setFinalBossAnim(boss, 'scythe');
+        } else {
+          this.setFinalBossAnim(boss, 'advance');
+        }
+      }
+    }
+  }
+
+  private drawFinalBoss(ctx: CanvasRenderingContext2D, boss: BossState) {
+    const fb = this.sprites.finalBoss;
+    if (!fb) return;
+    const cfg = fb.config;
+    const scale = this.getFinalBossScale();
+    const frameIdx = this.getFinalBossCurrentFrameIndex(boss);
+    const frameCanvas = fb.characterFrames[frameIdx];
+    if (!frameCanvas) return;
+
+    const pivX = Math.round(cfg.character.pivot[0] * scale);
+    const pivY = Math.round(cfg.character.pivot[1] * scale);
+    const drawW = Math.round(cfg.character.frameWidth * scale);
+    const drawH = Math.round(cfg.character.frameHeight * scale);
+    const sx = Math.round(boss.x - this.camX);
+    const sy = Math.round(boss.y);
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    const altitude = Math.max(0, groundY - boss.y);
+    const shadowRatio = Math.max(0.45, 1 - altitude / 240);
+
+    // Dissolve fade-out after defeat animation completes (so sprite doesn't stay frozen kneeling)
+    const defeatFadeAlpha =
+      boss.anim === 'defeat' && boss.defeatFinished
+        ? Math.max(0, 1 - boss.defeatHoldTimer / 0.95)
+        : 1;
+    if (defeatFadeAlpha <= 0.01) {
+      return;
+    }
+
+    // Grounded contact shadow projected onto arena floor (shrinks subtly as boss flies higher)
+    const shadowW = Math.round(156 * (scale / 1.7) * shadowRatio);
+    ctx.fillStyle =
+      boss.anim === 'defeat'
+        ? `rgba(10, 8, 22, ${(0.25 * defeatFadeAlpha).toFixed(2)})`
+        : `rgba(10, 8, 22, ${(0.45 * shadowRatio).toFixed(2)})`;
+    ctx.fillRect(sx - Math.round(shadowW / 2), Math.round(groundY) - 5, shadowW, Math.max(5, Math.round(9 * shadowRatio)));
+
+    ctx.save();
+    ctx.globalAlpha = defeatFadeAlpha;
+    ctx.translate(sx, sy);
+    if (boss.facing === 'left') {
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
+
+    // Damage flash on sprite silhouette
+    if (boss.hurtFlashTimer > 0 && Math.floor(boss.hurtFlashTimer * 30) % 2 === 0) {
+      ctx.globalAlpha = 0.52 * defeatFadeAlpha;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(frameCanvas, -pivX, -pivY, drawW, drawH);
+    }
+    ctx.restore();
+
+    // Draw spawned sprite effects (spectral_blades) with exact flip offset
+    if (boss.finalActiveEffects && boss.finalActiveEffects.length > 0) {
+      for (const ef of boss.finalActiveEffects) {
+        const efCanvas = fb.effectFrames[ef.name];
+        if (!efCanvas) continue;
+        const efW = Math.round(efCanvas.width * scale);
+        const efH = Math.round(efCanvas.height * scale);
+        const ex = Math.round(ef.x - this.camX);
+        const ey = Math.round(ef.y);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.25, Math.min(1, ef.timer / ef.maxTimer));
+        if (ef.facing === 'left') {
+          ctx.translate(ex + efW, ey);
+          ctx.scale(-1, 1);
+          ctx.drawImage(efCanvas, 0, 0, efW, efH);
+        } else {
+          ctx.drawImage(efCanvas, ex, ey, efW, efH);
+        }
+        ctx.restore();
+      }
+    }
+
+    if (boss.chilledTimer > 0 && boss.anim !== 'defeat') {
+      const tw = Math.floor(this.simTime * 10) % 2 === 0;
+      ctx.fillStyle = tw ? '#e0f2fe' : '#38bdf8';
+      ctx.fillRect(sx - 64, sy - 190, 7, 7);
+      ctx.fillRect(sx + 56, sy - 140, 7, 7);
+    }
+
+    if (this.debugOpts.showHitbox) {
+      const hurt = this.getBossHurtRect(boss);
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        Math.round(hurt.left - this.camX),
+        Math.round(hurt.top),
+        Math.round(hurt.width),
+        Math.round(hurt.height),
+      );
+      const anim: FinalBossAnimName = boss.finalAnim ?? 'idle';
+      const seqDef = cfg.character.sequences[anim];
+      const seqIdx = Math.min(seqDef.sequence.length - 1, Math.max(0, boss.finalSeqIndex ?? 0));
+      for (const ev of seqDef.events) {
+        if (ev.type === 'hitbox' && ev.attack && ev.frame === seqIdx) {
+          const atk = cfg.attacks[ev.attack];
+          if (atk) {
+            const hb = this.getFinalBossWorldBox(boss, atk.hitbox);
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(
+              Math.round(hb.left - this.camX),
+              Math.round(hb.top),
+              Math.round(hb.width),
+              Math.round(hb.height),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  private updateHomeCrystal(dt: number) {
+    const c = this.homeCrystal;
+    if (!c || c.collected) return;
+    c.age += dt;
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    if (!c.grounded) {
+      c.vy += GRAVITY * 0.68 * dt;
+      c.y += c.vy * dt;
+      if (c.y >= groundY - 22) {
+        c.y = groundY - 22;
+        if (Math.abs(c.vy) > 120) {
+          c.vy = -c.vy * 0.38;
+          this.spawnDustBurst(c.x, groundY - 4, 8, '#7dd3fc');
+        } else {
+          c.vy = 0;
+          c.grounded = true;
+        }
+      }
+    }
+
+    // Player pickup check
+    const dx = this.px - c.x;
+    const dy = (this.py - 54) - c.y;
+    if (Math.abs(dx) <= 44 && Math.abs(dy) <= 68) {
+      c.collected = true;
+      this.finalBossEndingHold = true;
+      this.boltCompActive = true;
+      this.boltCompX = Math.max(
+        this.level.arenaMinX ?? 110,
+        Math.min(this.level.worldWidth - 110, this.px + (this.facing === 'right' ? -68 : 68)),
+      );
+      this.boltCompY = groundY;
+      this.boltCompVy = 0;
+      this.boltCompGrounded = true;
+      this.boltCompDir = this.px >= this.boltCompX ? 1 : -1;
+      this.boltCompAnim = 'idle';
+      this.spawnDustBurst(c.x, c.y, 32, '#38bdf8');
+      this.spawnDustBurst(c.x, c.y, 24, '#fef08a');
+      gameAudio.playVictory();
+      this.emitHudSnapshot();
+      this.callbacks.onHomeCrystalCollected?.();
+    }
+  }
+
+  private drawHomeCrystal(ctx: CanvasRenderingContext2D) {
+    const c = this.homeCrystal;
+    if (!c || c.collected) return;
+    const bob = Math.sin(this.simTime * 5) * 6;
+    const sx = Math.round(c.x - this.camX);
+    const sy = Math.round(c.y + bob);
+
+    // Shadow on ground
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
+    ctx.fillRect(sx - 18, groundY - 4, 36, 6);
+
+    // Crisp pixel diamond crystal (blue-gold core)
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(sx - 6, sy - 24, 12, 4);
+    ctx.fillRect(sx - 12, sy - 20, 24, 6);
+    ctx.fillRect(sx - 16, sy - 14, 32, 16);
+    ctx.fillRect(sx - 12, sy + 2, 24, 8);
+    ctx.fillRect(sx - 6, sy + 10, 12, 6);
+    ctx.fillRect(sx - 2, sy + 16, 4, 4);
+
+    // Bright cyan inner facet
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(sx - 4, sy - 18, 10, 24);
+    ctx.fillRect(sx - 10, sy - 12, 16, 12);
+
+    // Gold starlight core
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(sx - 4, sy - 8, 8, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx - 2, sy - 6, 4, 4);
+
+    // Twinkling pixel motes around crystal
+    const tw = Math.floor(this.simTime * 8) % 2 === 0;
+    ctx.fillStyle = tw ? '#fef08a' : '#bae6fd';
+    ctx.fillRect(sx - 24, sy - 16, 4, 4);
+    ctx.fillRect(sx + 20, sy - 6, 4, 4);
+    ctx.fillRect(sx - 18, sy + 12, 3, 3);
+
+    // Bobbing indicator arrow above crystal
+    const arrowY = sy - 42 + Math.round(Math.sin(this.simTime * 7) * 4);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(sx - 8, arrowY, 16, 4);
+    ctx.fillRect(sx - 6, arrowY + 4, 12, 4);
+    ctx.fillRect(sx - 4, arrowY + 8, 8, 3);
+    ctx.fillRect(sx - 2, arrowY + 11, 4, 3);
+  }
+
+  private setBoltCompAnim(anim: BoltAnimName) {
+    if (this.boltCompAnim === anim) return;
+    const prev = this.boltCompAnim;
+    this.boltCompAnim = anim;
+    this.boltCompFramePos = prev === 'idle' && anim === 'walk' ? 1 : 0;
+    this.boltCompFrameElapsedMs = 0;
+    this.boltCompEventsFired = new Set();
+  }
+
+  private updateBoltCompanion(dt: number) {
+    if (!this.boltCompActive || !this.sprites.bolt) return;
+    const aiCfg = this.sprites.bolt.config.aiConfig;
+
+    if (this.finalBossEndingHold) {
+      this.setBoltCompAnim('idle');
+      const next = this.advanceBoltFrame(
+        this.boltCompAnim,
+        this.boltCompFramePos,
+        this.boltCompFrameElapsedMs,
+        dt,
+      );
+      this.boltCompFramePos = next.framePos;
+      this.boltCompFrameElapsedMs = next.elapsedMs;
+      return;
+    }
+
+    const groundY = this.level.bossSpawnY ?? this.level.platforms[0]?.y ?? GROUND_Y;
+    const minX = Math.max(96, this.level.arenaMinX ?? 110);
+    const maxX = Math.min(this.level.worldWidth - 96, this.level.arenaMaxX ?? this.level.worldWidth - 110);
+    const floatingPlats = this.level.platforms.filter((p) => p.oneWay && p.kind === 'floating');
+
+    if (this.boltCompDropThroughTimer > 0) this.boltCompDropThroughTimer = Math.max(0, this.boltCompDropThroughTimer - dt);
+    if (this.boltCompBlinkCd > 0) this.boltCompBlinkCd = Math.max(0, this.boltCompBlinkCd - dt);
+    if (this.boltCompBossHitCooldown > 0) this.boltCompBossHitCooldown = Math.max(0, this.boltCompBossHitCooldown - dt);
+    if (this.boltCompAttackCd > 0) this.boltCompAttackCd = Math.max(0, this.boltCompAttackCd - dt);
+    if (this.boltCompDashFxTimer > 0) this.boltCompDashFxTimer = Math.max(0, this.boltCompDashFxTimer - dt);
+
+    const boss = this.boss && this.boss.anim !== 'defeat' ? this.boss : null;
+    const isPhase2Boss = Boolean(boss && boss.kind === 'final_boss' && (boss.finalPhase ?? 1) >= 2);
+    const isBossAirborne = Boolean(boss && boss.y < groundY - 70);
+
+    // 1. Flanking scoring driven by aiConfig (decisionCooldownMs, preferDifferentPlatformThanPlayer, avoidBossHazardZones)
+    this.boltCompDecisionTimer -= dt;
+    if (boss && this.boltCompDecisionTimer <= 0) {
+      const baseCd = Math.max(0.6, (aiCfg.decisionCooldownMs ?? 900) / 1000);
+      this.boltCompDecisionTimer = baseCd * (0.78 + Math.random() * 0.22);
+      const bossAnim: FinalBossAnimName = boss.finalAnim ?? 'idle';
+      const playerPlatIdx = floatingPlats.findIndex(
+        (p) => Math.abs(this.py - p.y) <= 14 && this.px >= p.x - 16 && this.px <= p.x + p.w + 16,
+      );
+      const playerSide: 1 | -1 = this.px >= boss.x ? 1 : -1;
+
+      const scoreZone = (idx: number, zx: number, zy: number): number => {
+        let s = 50;
+        if (aiCfg.preferDifferentPlatformThanPlayer) {
+          if (idx !== playerPlatIdx) s += 34;
+          else s -= 22;
+        }
+        const zSide: 1 | -1 = zx >= boss.x ? 1 : -1;
+        if (zSide !== playerSide) s += 24;
+        const distBoss = Math.abs(zx - boss.x);
+        if (distBoss >= 110 && distBoss <= 330) s += 36;
+        else if (distBoss > 460) s -= 24;
+        if (zy <= groundY - 90 && zy >= groundY - 230) {
+          s += isBossAirborne ? 24 : 14;
+        }
+
+        if (aiCfg.avoidBossHazardZones) {
+          if (bossAnim === 'scythe' && Math.abs(zy - groundY) < 40 && distBoss < 280) s -= 90;
+          if (bossAnim === 'special' && distBoss < 240) s -= 80;
+          for (const proj of this.bossProjectiles) {
+            if (Math.abs(proj.x - zx) < 160 && Math.abs(proj.y - (zy - 50)) < 110) s -= 70;
+          }
+        }
+        return s + Math.random() * 8;
+      };
+
+      let bestIdx = -1;
+      const flankDist = Math.max(140, (aiCfg.flankOffsetPx ?? 90) * 2.0);
+      const groundFlankX = Math.max(
+        minX + 40,
+        Math.min(maxX - 40, boss.x + (playerSide === 1 ? -flankDist : flankDist)),
+      );
+      let bestScore = scoreZone(-1, groundFlankX, groundY);
+      for (let i = 0; i < floatingPlats.length; i++) {
+        const p = floatingPlats[i];
+        const sc = scoreZone(i, p.x + p.w * 0.5, p.y);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestIdx = i;
+        }
+      }
+      this.boltCompTargetPlatIdx = bestIdx;
+    }
+
+    const targetPlat =
+      this.boltCompTargetPlatIdx >= 0 && this.boltCompTargetPlatIdx < floatingPlats.length
+        ? floatingPlats[this.boltCompTargetPlatIdx]
+        : null;
+    const bossSide = this.px >= (boss?.x ?? this.boltCompX) ? -1 : 1;
+    const targetX = targetPlat
+      ? targetPlat.x + targetPlat.w * 0.5
+      : boss
+        ? Math.max(minX + 36, Math.min(maxX - 36, boss.x + bossSide * Math.max(150, (aiCfg.flankOffsetPx ?? 90) * 2.0)))
+        : Math.max(minX + 36, Math.min(maxX - 36, this.px - (aiCfg.followDistancePx ?? 120)));
+    const targetY = targetPlat ? targetPlat.y : groundY;
+
+    // 2. Attacking boss with aggressive yellow lightning combos (respects invulnerable/lock/hitCooldownMs, NO shake stacking)
+    if (this.boltCompAttackTimer > 0) {
+      this.boltCompAttackTimer -= dt;
+      const facingStr: 'right' | 'left' = this.boltCompDir === 1 ? 'right' : 'left';
+      if (boss) {
+        this.boltCompDir = boss.x >= this.boltCompX ? 1 : -1;
+      }
+
+      const dealCompLightningHit = (dmg: number, effectType: 'thunderbolt' | 'spark_blitz' | 'lightning_arc') => {
+        if (!boss || this.isBossInvulnerable(boss)) return;
+        const bRect = this.getBossHurtRect(boss);
+        const aimX = (bRect.left + bRect.right) * 0.5;
+        const aimY = (bRect.top + bRect.bottom) * 0.45;
+        this.spawnLightningBolt(this.boltCompX, this.boltCompY - 58, aimX, aimY, 0.22);
+        if (effectType === 'thunderbolt') {
+          this.spawnBoltEffect('thunderbolt', aimX, bRect.bottom, facingStr, { x: 0, y: 0 }, 0.3);
+          this.spawnBoltEffect('spark_blitz', aimX, aimY, facingStr, { x: 0, y: 0 }, 0.22);
+        } else {
+          this.spawnBoltEffect(effectType, aimX, aimY, facingStr, { x: 0, y: 0 }, 0.2);
+        }
+        boss.hp = Math.max(0, boss.hp - dmg);
+        boss.hurtFlashTimer = 0.16;
+        gameAudio.playArchmageCast('blink');
+        if (boss.hp <= 0) {
+          this.handleBossDefeated(boss, '#facc15', 500, 25);
+        } else if (boss.kind === 'final_boss') {
+          this.onFinalBossHitReaction(boss, false);
+        }
+        this.emitHudSnapshot();
+      };
+
+      if (!this.boltCompAttackHitDone && this.boltCompAttackTimer <= 0.32) {
+        this.boltCompAttackHitDone = true;
+        if (boss && !this.isBossInvulnerable(boss) && this.boltCompBossHitCooldown <= 0) {
+          this.boltCompBossHitCooldown = isPhase2Boss ? 0.16 : 0.22;
+          const firstDmg =
+            this.boltCompAttackKind === 'thunder_blink'
+              ? isPhase2Boss ? 18 : 14
+              : isPhase2Boss ? 9 : 7;
+          dealCompLightningHit(
+            firstDmg,
+            this.boltCompAttackKind === 'thunder_blink' ? 'thunderbolt' : 'spark_blitz',
+          );
+        }
+      }
+
+      if (
+        this.boltCompAttackKind === 'rapid_strike' &&
+        !this.boltCompSecondHitDone &&
+        this.boltCompAttackTimer <= 0.14
+      ) {
+        this.boltCompSecondHitDone = true;
+        if (boss && !this.isBossInvulnerable(boss) && boss.hp > 0) {
+          this.boltCompBossHitCooldown = isPhase2Boss ? 0.16 : 0.22;
+          dealCompLightningHit(isPhase2Boss ? 10 : 8, 'lightning_arc');
+        }
+      }
+
+      if (this.boltCompAttackTimer <= 0) {
+        this.setBoltCompAnim('idle');
+      }
+    } else if (this.boltCompAnim === 'land' && this.boltCompGrounded) {
+      // Brief touchdown recovery handled by sequence advance below
+    } else {
+      // 3. Move / Jump / Drop-through / Aggressive Blink toward flanking platform
+      const dx = targetX - this.boltCompX;
+      const dy = targetY - this.boltCompY;
+      const moveSpeed = boss
+        ? Math.abs(dx) > 90 ? 310 : 185
+        : Math.abs(dx) > 120 ? 240 : 140;
+      if (Math.abs(dx) > 18) {
+        const moveDir: 1 | -1 = dx > 0 ? 1 : -1;
+        this.boltCompDir = moveDir;
+        this.boltCompX = Math.max(minX, Math.min(maxX, this.boltCompX + moveDir * moveSpeed * dt));
+        if (this.boltCompGrounded) this.setBoltCompAnim(Math.abs(dx) > 95 ? 'run' : 'walk');
+      } else {
+        this.boltCompDir = boss ? (boss.x >= this.boltCompX ? 1 : -1) : this.px >= this.boltCompX ? 1 : -1;
+        if (this.boltCompGrounded) this.setBoltCompAnim('idle');
+      }
+
+      if (this.boltCompGrounded) {
+        if (dy < -42 && Math.abs(dx) < 230) {
+          this.boltCompVy = -650;
+          this.boltCompGrounded = false;
+          this.setBoltCompAnim('jump');
+          this.spawnDustBurst(this.boltCompX, this.boltCompY - 2, 8, '#fef08a');
+        } else if (aiCfg.canDropThrough && dy > 42 && this.boltCompY < groundY - 20) {
+          this.boltCompDropThroughTimer = (aiCfg.dropThroughDurationMs ?? 260) / 1000;
+          this.boltCompGrounded = false;
+          this.boltCompVy = 80;
+          this.setBoltCompAnim('fall');
+        }
+      }
+
+      // Stuck detection + aggressive Thunder Blink gap-closer when boss flies far across the arena
+      const moved = Math.abs(this.boltCompX - this.boltCompLastX);
+      if (moved < 2 && (Math.abs(dx) > 90 || Math.abs(dy) > 90)) {
+        this.boltCompStuckTimer += dt;
+      } else {
+        this.boltCompStuckTimer = 0;
+      }
+      this.boltCompLastX = this.boltCompX;
+      const farFromBoss = Boolean(boss && Math.abs(boss.x - this.boltCompX) > 360 && Math.abs(dx) > 140);
+      if ((this.boltCompStuckTimer > 0.55 || farFromBoss) && this.boltCompBlinkCd <= 0) {
+        this.boltCompStuckTimer = 0;
+        this.boltCompBlinkCd = isPhase2Boss ? 1.25 : 1.55;
+        const oldX = this.boltCompX;
+        const oldY = this.boltCompY;
+        const facingStr: 'right' | 'left' = this.boltCompDir === 1 ? 'right' : 'left';
+        this.spawnBoltEffect('lightning_trail', oldX, oldY - 48, facingStr, { x: 0, y: 0 }, 0.22);
+        this.boltCompX = Math.max(minX, Math.min(maxX, targetX));
+        this.boltCompY = targetY;
+        this.boltCompVy = 0;
+        this.boltCompGrounded = true;
+        this.boltCompDashFxTimer = 0.18;
+        this.boltCompAttackCd = Math.min(this.boltCompAttackCd, 0.12);
+        this.spawnLightningBolt(oldX, oldY - 56, this.boltCompX, this.boltCompY - 56, 0.2);
+        this.spawnBoltEffect('spark_blitz', this.boltCompX, this.boltCompY - 40, facingStr, { x: 0, y: 0 }, 0.2);
+        gameAudio.playArchmageCast('blink');
+      }
+
+      // Fire autonomous lightning barrage when in line-of-fire & boss is vulnerable
+      if (
+        boss &&
+        this.boltCompAttackCd <= 0 &&
+        !this.isBossInvulnerable(boss) &&
+        Math.abs(boss.x - this.boltCompX) <= 520 &&
+        this.boltCompBossHitCooldown <= 0
+      ) {
+        const blinkChance = isPhase2Boss || isBossAirborne ? 0.55 : 0.48;
+        this.boltCompAttackKind = Math.random() < blinkChance ? 'thunder_blink' : 'rapid_strike';
+        this.boltCompDir = boss.x >= this.boltCompX ? 1 : -1;
+        this.boltCompAttackTimer = this.boltCompAttackKind === 'thunder_blink' ? 0.52 : 0.48;
+        this.boltCompAttackHitDone = false;
+        this.boltCompSecondHitDone = false;
+        this.boltCompAttackCd = isPhase2Boss
+          ? 0.42 + Math.random() * 0.24
+          : 0.58 + Math.random() * 0.34;
+        this.setBoltCompAnim(this.boltCompAttackKind);
+      }
+    }
+
+    // 4. One-way platform & ground physics
+    const wasCompGrounded = this.boltCompGrounded;
+    if (!this.boltCompGrounded) {
+      const prevY = this.boltCompY;
+      this.boltCompVy = Math.min(MAX_FALL_SPEED, this.boltCompVy + GRAVITY * dt);
+      this.boltCompY += this.boltCompVy * dt;
+
+      if (this.boltCompVy >= 0) {
+        if (this.boltCompDropThroughTimer <= 0) {
+          for (const p of floatingPlats) {
+            if (
+              this.boltCompX >= p.x - 8 &&
+              this.boltCompX <= p.x + p.w + 8 &&
+              prevY <= p.y + 8 &&
+              this.boltCompY >= p.y
+            ) {
+              this.boltCompY = p.y;
+              this.boltCompVy = 0;
+              this.boltCompGrounded = true;
+              break;
+            }
+          }
+        }
+        if (!this.boltCompGrounded && this.boltCompY >= groundY) {
+          this.boltCompY = groundY;
+          this.boltCompVy = 0;
+          this.boltCompGrounded = true;
+        }
+      }
+    } else if (this.boltCompY < groundY - 6) {
+      const stillOnPlat = floatingPlats.some(
+        (p) =>
+          Math.abs(this.boltCompY - p.y) <= 8 &&
+          this.boltCompX >= p.x - 10 &&
+          this.boltCompX <= p.x + p.w + 10,
+      );
+      if (!stillOnPlat) {
+        this.boltCompGrounded = false;
+        if (this.boltCompAttackTimer <= 0) {
+          this.setBoltCompAnim('fall');
+        }
+      }
+    }
+
+    if (!wasCompGrounded && this.boltCompGrounded) {
+      const facingStr: 'right' | 'left' = this.boltCompDir === 1 ? 'right' : 'left';
+      this.spawnBoltEffect('ground_burst', this.boltCompX, this.boltCompY, facingStr, { x: 0, y: 0 }, 0.22);
+      this.spawnDustBurst(this.boltCompX, this.boltCompY - 2, 7, '#cbe8b4');
+      if (this.boltCompAttackTimer <= 0) {
+        this.setBoltCompAnim('land');
+      }
+    }
+
+    // 5. Advance jump / fall / land / ground sequences
+    if (!this.boltCompGrounded && this.boltCompAttackTimer <= 0) {
+      if (this.boltCompVy < 0) {
+        if (this.boltCompAnim !== 'jump') this.setBoltCompAnim('jump');
+        this.boltCompFramePos = this.getBoltJumpFrameForVy(this.boltCompVy);
+        this.boltCompFrameElapsedMs = 0;
+      } else {
+        if (this.boltCompAnim !== 'fall') this.setBoltCompAnim('fall');
+        const next = this.advanceBoltFrame('fall', this.boltCompFramePos, this.boltCompFrameElapsedMs, dt);
+        this.boltCompFramePos = next.framePos;
+        this.boltCompFrameElapsedMs = next.elapsedMs;
+      }
+    } else {
+      const next = this.advanceBoltFrame(
+        this.boltCompAnim,
+        this.boltCompFramePos,
+        this.boltCompFrameElapsedMs,
+        dt,
+      );
+      this.boltCompFramePos = next.framePos;
+      this.boltCompFrameElapsedMs = next.elapsedMs;
+      if (next.finished && this.boltCompAnim === 'land') {
+        this.setBoltCompAnim(next.nextAnim ?? 'idle');
+      }
+    }
+  }
+
+  private drawBoltCompanion(ctx: CanvasRenderingContext2D) {
+    if (!this.boltCompActive || !this.sprites.bolt) return;
+    const displayAnim: BoltAnimName =
+      !this.boltCompGrounded && this.boltCompAttackTimer <= 0
+        ? this.boltCompVy < 0
+          ? 'jump'
+          : 'fall'
+        : this.boltCompAnim;
+    this.drawBoltSprite(
+      ctx,
+      this.boltCompX,
+      this.boltCompY,
+      this.boltCompDir === 1 ? 'right' : 'left',
+      displayAnim,
+      this.boltCompFramePos,
+      0,
+      0,
+      this.boltCompDashFxTimer,
+      false,
+    );
+  }
+
   private drawBoltAssist(ctx: CanvasRenderingContext2D) {
     if (!this.boltAssistActive || !this.sprites.bolt) return;
+    const displayAnim: BoltAnimName =
+      !this.boltAssistGrounded && this.boltAssistState !== 'attack'
+        ? this.boltAssistVy < 0
+          ? 'jump'
+          : 'fall'
+        : this.boltAssistAnim;
     this.drawBoltSprite(
       ctx,
       this.boltAssistX,
       this.boltAssistY,
       this.boltAssistDir === 1 ? 'right' : 'left',
-      this.boltAssistAnim,
+      displayAnim,
       this.boltAssistFramePos,
       0,
       0,
@@ -5176,6 +7023,29 @@ export class GameEngine {
     const drawH = Math.round(cfg.meta.frameHeight * GOLEM_SCALE);
 
     for (const proj of this.bossProjectiles) {
+      if (proj.kind === 'spectral_wave') {
+        const efCanvas = this.sprites.finalBoss?.effectFrames.spectral_blades;
+        if (efCanvas) {
+          const fbScale = this.getFinalBossScale();
+          const drawW = Math.round(efCanvas.width * fbScale);
+          const drawH = Math.round(efCanvas.height * fbScale);
+          const sx = Math.round(proj.x - this.camX);
+          const sy = Math.round(proj.y);
+          ctx.save();
+          ctx.translate(sx, sy);
+          if (proj.dir === -1) {
+            ctx.scale(-1, 1);
+            const angle = Math.atan2(proj.vy, Math.max(1, Math.abs(proj.vx)));
+            if (Math.abs(angle) > 0.02) ctx.rotate(angle);
+          } else {
+            const angle = Math.atan2(proj.vy, Math.max(1, Math.abs(proj.vx)));
+            if (Math.abs(angle) > 0.02) ctx.rotate(angle);
+          }
+          ctx.drawImage(efCanvas, -Math.round(drawW / 2), -Math.round(drawH / 2), drawW, drawH);
+          ctx.restore();
+        }
+        continue;
+      }
       if (proj.kind !== 'laser' && proj.kind !== 'boulder') {
         drawArchmageProjectile(ctx, proj, this.camX, this.simTime);
         continue;
@@ -5599,6 +7469,7 @@ export class GameEngine {
             hp: this.boss.hp,
             maxHp: this.boss.maxHp,
             defeated: this.boss.anim === 'defeat',
+            phase: this.boss.kind === 'final_boss' ? (this.boss.finalPhase ?? 1) : undefined,
           }
         : null,
       iceAttackAvailable: this.canTriggerIceAttack(),
@@ -5633,6 +7504,11 @@ export class GameEngine {
       boltAssistCooldown: Number(this.boltAssistCooldown.toFixed(1)),
       boltAssistMaxCooldown: Number(this.getBoltAssistCooldownSec().toFixed(1)),
       boltDefeatedHold: this.boltDefeatedHold,
+      isFinalLevel: this.level.bossKind === 'final_boss' && !this.trainingMode,
+      boltCompanionMode: this.isFinalBossCompanionMode(),
+      homeCrystalDropped: Boolean(this.homeCrystal),
+      homeCrystalCollected: Boolean(this.homeCrystal?.collected),
+      finalBossEndingHold: this.finalBossEndingHold,
     });
   }
 

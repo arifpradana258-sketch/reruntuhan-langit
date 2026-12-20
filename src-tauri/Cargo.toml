@@ -1,0 +1,18 @@
+[package]
+name = "reruntuhan-langit"
+version = "1.0.0"
+description = "Reruntuhan Langit - 2D Pixel Art Platformer oleh Arif Pradana"
+authors = ["Arif Pradana"]
+edition = "2021"
+
+[lib]
+name = "reruntuhan_langit_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

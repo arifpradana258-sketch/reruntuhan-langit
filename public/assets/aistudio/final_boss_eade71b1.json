@@ -1,0 +1,332 @@
+{
+  "meta": {
+    "name": "final_boss",
+    "game": "Reruntuhan Langit",
+    "base": "/reruntuhan-langit/",
+    "image": "final_boss.png",
+    "effectsImage": "final_boss_efek.png",
+    "portraitImage": "final_boss_portrait.png",
+    "facing": "right",
+    "suggestedScale": 1.7,
+    "units": "piksel sprite sebelum scale; semua offset dan hitbox relatif ke pivot saat menghadap kanan; event.frame = posisi di dalam sequence animasi",
+    "flip": { "scaleX": "menghadap kiri: ctx.scale(-1,1) pada pivot, koordinat tetap memakai nilai di JSON", "hitboxX": "x' = -(x + width)", "knockbackX": "x' = -x", "effectOffsetX": "x' = -(offset.x + effect.width)", "pivot": "tidak berubah" },
+    "catatan": "damage, knockback, cooldown, durasi, dan hitbox serangan adalah nilai awal untuk playtest"
+  },
+  "character": {
+    "image": "final_boss.png",
+    "frameWidth": 280,
+    "frameHeight": 192,
+    "pivot": [ 133, 174 ],
+    "sequences": {
+      "idle": {
+        "loop": true,
+        "next": null,
+        "lockInput": false,
+        "invulnerable": false,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 0, "name": "hover_0", "durationMs": 300 },
+          { "frame": 1, "name": "hover_1", "durationMs": 300 }
+        ],
+        "phases": null,
+        "events": []
+      },
+      "advance": {
+        "loop": true,
+        "next": null,
+        "lockInput": false,
+        "invulnerable": false,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 2, "name": "advance", "durationMs": 220 }
+        ],
+        "phases": null,
+        "events": []
+      },
+      "teleport": {
+        "loop": false,
+        "next": "idle",
+        "lockInput": true,
+        "invulnerable": true,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 3, "name": "teleport", "durationMs": 500 }
+        ],
+        "phases": null,
+        "events": []
+      },
+      "scythe": {
+        "loop": false,
+        "next": "idle",
+        "lockInput": true,
+        "invulnerable": false,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 4, "name": "scythe_windup", "durationMs": 350 },
+          { "frame": 5, "name": "scythe_slash", "durationMs": 160 },
+          { "frame": 6, "name": "scythe_sweep", "durationMs": 260 },
+          { "frame": 7, "name": "scythe_slam", "durationMs": 320 }
+        ],
+        "phases": { "windup": [ 0 ], "strike": [ 1, 2 ], "recovery": [ 3 ] },
+        "events": [
+          { "frame": 1, "type": "hitbox", "attack": "scythe_slash", "activeMs": 160 },
+          { "frame": 2, "type": "hitbox", "attack": "scythe_sweep", "activeMs": 260 },
+          { "frame": 3, "type": "hitbox", "attack": "scythe_slam", "activeMs": 320 },
+          { "frame": 3, "type": "cameraShake", "durationMs": 300 }
+        ]
+      },
+      "special": {
+        "loop": false,
+        "next": "idle",
+        "lockInput": true,
+        "invulnerable": false,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 8, "name": "special_summon", "durationMs": 500 },
+          { "frame": 9, "name": "special_wave", "durationMs": 260 },
+          { "frame": 10, "name": "special_channel", "durationMs": 1100 }
+        ],
+        "phases": { "charge": [ 0 ], "release": [ 1 ], "channel": [ 2 ] },
+        "events": [
+          {
+            "frame": 1,
+            "type": "spawnEffect",
+            "effect": "spectral_blades",
+            "offset": { "x": 118, "y": -145 }
+          },
+          { "frame": 1, "type": "projectile", "attack": "spectral_wave", "speed": 380, "gravity": 0 },
+          { "frame": 2, "type": "hitbox", "attack": "ultimate_channel", "activeMs": 1100 },
+          { "frame": 2, "type": "cameraZoom", "zoom": 1.15, "easeMs": 300 }
+        ]
+      },
+      "stagger": {
+        "loop": false,
+        "next": "idle",
+        "lockInput": true,
+        "invulnerable": false,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 11, "name": "stagger_hurt", "durationMs": 400 }
+        ],
+        "phases": null,
+        "events": [
+          { "frame": 0, "type": "cameraShake", "durationMs": 150 }
+        ]
+      },
+      "phase2": {
+        "loop": false,
+        "next": "idle",
+        "lockInput": true,
+        "invulnerable": true,
+        "holdLastFrame": false,
+        "sequence": [
+          { "frame": 12, "name": "phase2_transition", "durationMs": 900 }
+        ],
+        "phases": null,
+        "events": [
+          { "frame": 0, "type": "cameraShake", "durationMs": 500 },
+          { "frame": 0, "type": "cameraZoom", "zoom": 1.3, "easeMs": 400 }
+        ]
+      },
+      "defeat": {
+        "loop": false,
+        "next": null,
+        "lockInput": true,
+        "invulnerable": true,
+        "holdLastFrame": true,
+        "sequence": [
+          { "frame": 13, "name": "defeat_dissolve", "durationMs": 1600 }
+        ],
+        "phases": null,
+        "events": []
+      }
+    }
+  },
+  "characterFrames": [
+    {
+      "index": 0,
+      "name": "hover_0",
+      "x": 0,
+      "y": 0,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -81, "y": -156, "width": 150, "height": 161 }
+    },
+    {
+      "index": 1,
+      "name": "hover_1",
+      "x": 280,
+      "y": 0,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -81, "y": -157, "width": 150, "height": 159 }
+    },
+    {
+      "index": 2,
+      "name": "advance",
+      "x": 560,
+      "y": 0,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -70, "y": -142, "width": 191, "height": 140 }
+    },
+    {
+      "index": 3,
+      "name": "teleport",
+      "x": 840,
+      "y": 0,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -48, "y": -135, "width": 122, "height": 136 }
+    },
+    {
+      "index": 4,
+      "name": "scythe_windup",
+      "x": 1120,
+      "y": 0,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -64, "y": -161, "width": 161, "height": 159 }
+    },
+    {
+      "index": 5,
+      "name": "scythe_slash",
+      "x": 0,
+      "y": 192,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -103, "y": -155, "width": 198, "height": 156 }
+    },
+    {
+      "index": 6,
+      "name": "scythe_sweep",
+      "x": 280,
+      "y": 192,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -102, "y": -132, "width": 241, "height": 130 }
+    },
+    {
+      "index": 7,
+      "name": "scythe_slam",
+      "x": 560,
+      "y": 192,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -121, "y": -146, "width": 218, "height": 150 }
+    },
+    {
+      "index": 8,
+      "name": "special_summon",
+      "x": 840,
+      "y": 192,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -73, "y": -149, "width": 173, "height": 151 }
+    },
+    {
+      "index": 9,
+      "name": "special_wave",
+      "x": 1120,
+      "y": 192,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -70, "y": -153, "width": 197, "height": 153 }
+    },
+    {
+      "index": 10,
+      "name": "special_channel",
+      "x": 0,
+      "y": 384,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -106, "y": -166, "width": 219, "height": 168 }
+    },
+    {
+      "index": 11,
+      "name": "stagger_hurt",
+      "x": 280,
+      "y": 384,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -90, "y": -147, "width": 176, "height": 147 }
+    },
+    {
+      "index": 12,
+      "name": "phase2_transition",
+      "x": 560,
+      "y": 384,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -125, "y": -156, "width": 243, "height": 158 }
+    },
+    {
+      "index": 13,
+      "name": "defeat_dissolve",
+      "x": 840,
+      "y": 384,
+      "width": 280,
+      "height": 192,
+      "bbox": { "x": -55, "y": -112, "width": 123, "height": 113 }
+    }
+  ],
+  "effects": {
+    "image": "final_boss_efek.png",
+    "frames": [
+      {
+        "index": 0,
+        "name": "spectral_blades",
+        "x": 0,
+        "y": 0,
+        "width": 152,
+        "height": 129,
+        "offset": { "x": 118, "y": -145 }
+      }
+    ]
+  },
+  "attacks": {
+    "scythe_slash": {
+      "animation": "scythe",
+      "hitbox": { "x": 0, "y": -155, "width": 95, "height": 156 },
+      "damage": 20,
+      "hitCooldownMs": 400,
+      "knockback": { "x": 240, "y": -120 }
+    },
+    "scythe_sweep": {
+      "animation": "scythe",
+      "hitbox": { "x": -102, "y": -132, "width": 241, "height": 130 },
+      "damage": 16,
+      "hitCooldownMs": 300,
+      "knockback": { "x": 200, "y": -80 }
+    },
+    "scythe_slam": {
+      "animation": "scythe",
+      "hitbox": { "x": 0, "y": -70, "width": 97, "height": 70 },
+      "damage": 30,
+      "hitCooldownMs": 600,
+      "knockback": { "x": 260, "y": -240 }
+    },
+    "spectral_wave": {
+      "animation": "special",
+      "hitbox": { "x": 0, "y": 0, "width": 152, "height": 129 },
+      "damage": 18,
+      "hitCooldownMs": 0,
+      "knockback": { "x": 180, "y": -60 },
+      "projectile": true
+    },
+    "ultimate_channel": {
+      "animation": "special",
+      "hitbox": { "x": -106, "y": -166, "width": 219, "height": 168 },
+      "damage": 35,
+      "hitCooldownMs": 500,
+      "knockback": { "x": 160, "y": -160 }
+    }
+  },
+  "phasesConfig": {
+    "fase1": { "hpFrom": 1.0, "hpTo": 0.5, "idle": "idle", "attackPool": [ "scythe_slash", "scythe_sweep", "scythe_slam", "spectral_wave" ], "cooldownMs": [ 900, 1400 ], "speedMultiplier": 1.0 },
+    "fase2": { "hpFrom": 0.5, "hpTo": 0.0, "idle": "idle", "transition": "phase2", "attackPool": [ "scythe_slash", "scythe_sweep", "scythe_slam", "spectral_wave", "ultimate_channel" ], "cooldownMs": [ 600, 1000 ], "speedMultiplier": 1.35, "invulnerableDuringTransition": true },
+    "stagger": { "animation": "stagger", "durationMs": 400, "interruptsAttack": true },
+    "defeat": { "animation": "defeat" }
+  },
+  "portrait": { "image": "final_boss_portrait.png", "width": 147, "height": 139 }
+}

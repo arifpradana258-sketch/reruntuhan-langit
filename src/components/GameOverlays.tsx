@@ -1,7 +1,7 @@
-import { BookOpen, Flame, Snowflake, Sparkles, Swords } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { BookOpen, Flame, Snowflake, Sparkles, Swords, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
-import type { GameState, HudSnapshot, MagicUpgradeKind } from '../types/game';
+import type { GameState, HudSnapshot, LeaderboardEntry, MagicUpgradeKind } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
 
 interface GameOverlaysProps {
@@ -12,6 +12,14 @@ interface GameOverlaysProps {
   clearedLevelsCount: number;
   hasSavedProgress: boolean;
   bgmMuted: boolean;
+  leaderboard?: LeaderboardEntry[];
+  lastLeaderboardEntryId?: string | null;
+  isNewRecord?: boolean;
+  finalRank?: 'S' | 'A' | 'B' | 'C';
+  totalCampaignTime?: number;
+  totalCampaignRelics?: number;
+  onSaveLeaderboardName?: (name: string) => void;
+  onGoMainMenu?: () => void;
   onToggleBgm: () => void;
   onChangeLang: (lang: Language) => void;
   onStart: () => void;
@@ -81,6 +89,14 @@ export function GameOverlays({
   clearedLevelsCount,
   hasSavedProgress,
   bgmMuted,
+  leaderboard = [],
+  lastLeaderboardEntryId = null,
+  isNewRecord = false,
+  finalRank = 'A',
+  totalCampaignTime = 0,
+  totalCampaignRelics = 0,
+  onSaveLeaderboardName,
+  onGoMainMenu,
   onToggleBgm,
   onChangeLang,
   onStart,
@@ -94,11 +110,22 @@ export function GameOverlays({
   onExitTraining,
   onOpenStory,
 }: GameOverlaysProps) {
+  const [nameInput, setNameInput] = useState('Arif');
+  const [nameSaved, setNameSaved] = useState(false);
+
+  useEffect(() => {
+    setNameSaved(false);
+    setNameInput('Arif');
+  }, [lastLeaderboardEntryId]);
+
   if (gameState === 'PLAYING') return null;
 
   const t = TRANSLATIONS[lang];
   const mins = String(Math.floor(hud.elapsedSeconds / 60)).padStart(2, '0');
   const secs = String(hud.elapsedSeconds % 60).padStart(2, '0');
+  const campMins = String(Math.floor(totalCampaignTime / 60)).padStart(2, '0');
+  const campSecs = String(totalCampaignTime % 60).padStart(2, '0');
+  const isVictoryEnding = gameState === 'LEVEL_COMPLETE' && hud.isFinalLevel;
 
   if (gameState === 'TITLE_MENU') {
     return (
@@ -210,7 +237,7 @@ export function GameOverlays({
     <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#0f141f]/70 p-4">
       <div
         className={`pixel-panel w-full p-5 sm:p-6 text-center ${
-          gameState === 'LEVEL_COMPLETE' && hud.pendingMagicUpgrade
+          isVictoryEnding || (gameState === 'LEVEL_COMPLETE' && hud.pendingMagicUpgrade)
             ? 'max-w-md sm:max-w-2xl'
             : 'max-w-sm sm:max-w-md'
         }`}
@@ -321,7 +348,169 @@ export function GameOverlays({
           </>
         )}
 
-        {gameState === 'LEVEL_COMPLETE' && (
+        {isVictoryEnding && (
+          <>
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="flex items-center gap-2 text-[#fde047]">
+                <Trophy className="h-5 w-5" />
+                <h2 className="font-pixel text-base sm:text-xl uppercase">{t.victoryTitle}</h2>
+                <Trophy className="h-5 w-5" />
+              </div>
+              {isNewRecord ? (
+                <span className="bg-[#ca8a04] px-2 py-0.5 font-pixel text-[9px] text-[#fef9c3]">
+                  {t.newRecordBadge}
+                </span>
+              ) : null}
+              <p className="mt-1 text-xs sm:text-sm text-slate-200 max-w-lg">
+                {t.victoryDesc}
+              </p>
+            </div>
+
+            <div className="mt-3.5 grid grid-cols-4 gap-2 border-y border-[#465066] py-3 font-mono-tabular text-xs">
+              <div>
+                <div className="text-slate-400">{t.rankLabel}</div>
+                <div className="mt-0.5 font-pixel text-lg text-[#fde047]">{finalRank}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.scoreLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#a5f3fc]">{hud.score}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.timeLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#ffd866]">
+                  {campMins}:{campSecs}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">{t.relicsLabel}</div>
+                <div className="mt-0.5 text-sm font-bold text-[#7dd3fc]">
+                  {totalCampaignRelics}
+                </div>
+              </div>
+            </div>
+
+            {onSaveLeaderboardName && lastLeaderboardEntryId ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = nameInput.trim().slice(0, 12) || 'Arif';
+                  onSaveLeaderboardName(clean);
+                  setNameSaved(true);
+                }}
+                className="mt-3 flex items-center justify-center gap-2"
+              >
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={nameInput}
+                  onChange={(e) => {
+                    setNameInput(e.target.value);
+                    setNameSaved(false);
+                  }}
+                  placeholder={t.leaderboardNamePlaceholder}
+                  className="w-44 border-2 border-[#465066] bg-[#131824] px-2.5 py-1.5 font-mono-tabular text-xs text-[#fff8e1] focus:border-[#ffd866] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className={`pixel-btn px-3 py-1.5 font-pixel text-[10px] ${
+                    nameSaved
+                      ? 'bg-[#22543d] text-[#82e25c]'
+                      : 'bg-[#eb9226] text-[#1b1614] hover:bg-[#ffa93a]'
+                  }`}
+                >
+                  {nameSaved ? t.leaderboardSavedBadge : t.leaderboardSaveBtn}
+                </button>
+              </form>
+            ) : null}
+
+            <div className="mt-3 text-left">
+              <div className="mb-1.5 flex items-center justify-between font-pixel text-[10px] uppercase text-[#ffd866]">
+                <span>{t.leaderboardTitle}</span>
+              </div>
+              <div className="max-h-40 overflow-y-auto border-2 border-[#465066] bg-[#131824]/85">
+                {leaderboard.length === 0 ? (
+                  <p className="p-3 text-center text-xs text-slate-400">{t.leaderboardEmpty}</p>
+                ) : (
+                  <table className="w-full font-mono-tabular text-[11px]">
+                    <thead>
+                      <tr className="border-b border-[#465066] bg-[#1d2536] text-[#ffd866]">
+                        <th className="px-2 py-1 text-left">{t.colRank}</th>
+                        <th className="px-2 py-1 text-left">{t.colName}</th>
+                        <th className="px-2 py-1 text-right">{t.colScore}</th>
+                        <th className="px-2 py-1 text-right">{t.colTime}</th>
+                        <th className="px-2 py-1 text-right">{t.colRelics}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leaderboard.slice(0, 10).map((entry, idx) => {
+                        const em = String(Math.floor(entry.totalTimeSeconds / 60)).padStart(2, '0');
+                        const es = String(entry.totalTimeSeconds % 60).padStart(2, '0');
+                        const isMine = entry.id === lastLeaderboardEntryId;
+                        return (
+                          <tr
+                            key={entry.id}
+                            className={`border-b border-[#252e40] ${
+                              isMine ? 'bg-[#3b2e13]/75 text-[#fef08a]' : 'text-slate-200'
+                            }`}
+                          >
+                            <td className="px-2 py-1 font-bold">
+                              {idx + 1} · {entry.rank}
+                            </td>
+                            <td className="px-2 py-1 font-bold truncate max-w-[110px]">
+                              {entry.name}
+                            </td>
+                            <td className="px-2 py-1 text-right text-[#a5f3fc] font-bold">
+                              {entry.score}
+                            </td>
+                            <td className="px-2 py-1 text-right text-[#ffd866]">
+                              {em}:{es}
+                            </td>
+                            <td className="px-2 py-1 text-right text-[#7dd3fc]">
+                              {entry.totalRelics}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={onNextLevel}
+                className="pixel-btn bg-[#3b8c50] py-2.5 px-2 font-pixel text-[10px] text-[#fff8e1] hover:bg-[#49a360]"
+              >
+                {t.continueEndlessBtn}
+              </button>
+              <button
+                type="button"
+                onClick={onRetryLevel}
+                className="pixel-btn bg-[#7e22ce] py-2.5 px-2 font-pixel text-[10px] text-[#fff8e1] hover:bg-[#9333ea]"
+              >
+                {t.replayFinalBtn}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLevelSelect}
+                className="pixel-btn bg-[#334155] py-2.5 px-2 font-pixel text-[10px] text-[#ffd866] hover:bg-[#475569]"
+              >
+                {t.levelSelectBtn}
+              </button>
+              <button
+                type="button"
+                onClick={onGoMainMenu ?? onResetProgress}
+                className="pixel-btn bg-[#2d3548] py-2.5 px-2 font-pixel text-[10px] text-[#f5ebd3] hover:bg-[#3a445c]"
+              >
+                {t.mainMenuBtn}
+              </button>
+            </div>
+          </>
+        )}
+
+        {gameState === 'LEVEL_COMPLETE' && !isVictoryEnding && (
           <>
             <h2
               className={`font-pixel text-lg sm:text-xl ${

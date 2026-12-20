@@ -1,4 +1,4 @@
-import { BookOpen, Flame, Shield, Skull, Snowflake, Sparkles, Zap } from 'lucide-react';
+import { BookOpen, Flame, Heart, Shield, Skull, Snowflake, Sparkles, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 
@@ -6,11 +6,14 @@ export type DialogueSpeakerKey =
   | 'hero'
   | 'bolt'
   | 'book'
+  | 'mom'
+  | 'narrator'
   | 'golem'
   | 'archmage'
   | 'wyvern'
   | 'colossus'
-  | 'reaper';
+  | 'reaper'
+  | 'final_boss';
 
 export interface DialogueLine {
   speakerKey: DialogueSpeakerKey;
@@ -21,6 +24,7 @@ interface DialogueBoxProps {
   lines: DialogueLine[] | null;
   lang: Language;
   heroPortraitCanvas?: HTMLCanvasElement | null;
+  finalBossPortraitCanvas?: HTMLCanvasElement | null;
   onFinish: () => void;
 }
 
@@ -42,6 +46,16 @@ const SPEAKER_STYLE: Record<
     badgeClass: 'bg-gradient-to-r from-[#0369a1] via-[#0284c7] to-[#38bdf8]',
     iconClass: 'text-[#e0f2fe]',
     accent: 'text-[#0284c7]',
+  },
+  mom: {
+    badgeClass: 'bg-gradient-to-r from-[#be185d] via-[#e11d48] to-[#fb7185]',
+    iconClass: 'text-[#ffe4e6]',
+    accent: 'text-[#e11d48]',
+  },
+  narrator: {
+    badgeClass: 'bg-gradient-to-r from-[#1e293b] via-[#334155] to-[#475569]',
+    iconClass: 'text-[#fde68a]',
+    accent: 'text-[#475569]',
   },
   golem: {
     badgeClass: 'bg-gradient-to-r from-[#78350f] via-[#b45309] to-[#d97706]',
@@ -68,6 +82,11 @@ const SPEAKER_STYLE: Record<
     iconClass: 'text-[#99f6e4]',
     accent: 'text-[#7e22ce]',
   },
+  final_boss: {
+    badgeClass: 'bg-gradient-to-r from-[#2e1065] via-[#6b21a8] to-[#0f766e]',
+    iconClass: 'text-[#5eead4]',
+    accent: 'text-[#9333ea]',
+  },
 };
 
 function resolveDialogueAsset(path: string): string {
@@ -81,7 +100,10 @@ const ARIF_PORTRAIT_URL = resolveDialogueAsset(
   'assets/aistudio/file_00000000b3748211a3bc54d3d88da9f6_ffcd8557.png',
 );
 const BOLT_PORTRAIT_URL = resolveDialogueAsset(
-  'assets/aistudio/IMG_20261219_233459_fae2c3f1.png',
+  'assets/aistudio/bolt_portrait_bd70b692.png',
+);
+const FINAL_BOSS_PORTRAIT_URL = resolveDialogueAsset(
+  'assets/aistudio/final_boss_portrait_8750265f.png',
 );
 
 function removeOuterWhiteBackground(canvas: HTMLCanvasElement) {
@@ -214,7 +236,7 @@ function BoltPortrait() {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
       try {
@@ -234,7 +256,63 @@ function BoltPortrait() {
     <canvas
       ref={ref}
       aria-label="Bolt"
-      className={`pointer-events-none absolute right-2 sm:right-6 bottom-[calc(100%-22px)] z-10 h-28 sm:h-40 w-auto drop-shadow-[0_6px_12px_rgba(15,23,42,0.5)] transition-opacity duration-200 ${
+      className={`pixelated pointer-events-none absolute right-2 sm:right-6 bottom-[calc(100%-22px)] z-10 h-28 sm:h-40 w-auto drop-shadow-[0_6px_12px_rgba(15,23,42,0.5)] transition-opacity duration-200 ${
+        portraitReady ? 'opacity-100' : 'opacity-0'
+      }`}
+    />
+  );
+}
+
+function FinalBossPortrait({ canvasSource }: { canvasSource: HTMLCanvasElement | null | undefined }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const [portraitReady, setPortraitReady] = useState(false);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    if (canvasSource) {
+      canvas.width = canvasSource.width;
+      canvas.height = canvasSource.height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(canvasSource, 0, 0);
+        setPortraitReady(true);
+      }
+      return;
+    }
+    let active = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!active || !ref.current) return;
+      const c = ref.current;
+      c.width = Math.max(1, img.naturalWidth);
+      c.height = Math.max(1, img.naturalHeight);
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0);
+      try {
+        removeOuterWhiteBackground(c);
+      } catch {
+        // Ignore restriction
+      }
+      setPortraitReady(true);
+    };
+    img.src = FINAL_BOSS_PORTRAIT_URL;
+    return () => {
+      active = false;
+    };
+  }, [canvasSource]);
+
+  return (
+    <canvas
+      ref={ref}
+      aria-label="Penyihir Hitam Raksasa"
+      className={`pixelated pointer-events-none absolute right-2 sm:right-6 bottom-[calc(100%-20px)] z-10 h-28 sm:h-36 w-auto drop-shadow-[0_6px_14px_rgba(15,23,42,0.75)] transition-opacity duration-200 ${
         portraitReady ? 'opacity-100' : 'opacity-0'
       }`}
     />
@@ -247,6 +325,8 @@ function SpeakerEmblem({ speakerKey }: { speakerKey: DialogueSpeakerKey }) {
       return <Zap className="h-3.5 w-3.5" />;
     case 'book':
       return <BookOpen className="h-3.5 w-3.5" />;
+    case 'mom':
+      return <Heart className="h-3.5 w-3.5" />;
     case 'golem':
       return <Shield className="h-3.5 w-3.5" />;
     case 'archmage':
@@ -256,6 +336,7 @@ function SpeakerEmblem({ speakerKey }: { speakerKey: DialogueSpeakerKey }) {
     case 'colossus':
       return <Zap className="h-3.5 w-3.5" />;
     case 'reaper':
+    case 'final_boss':
       return <Skull className="h-3.5 w-3.5" />;
     default:
       return <Sparkles className="h-3.5 w-3.5" />;
@@ -266,6 +347,7 @@ export function DialogueBox({
   lines,
   lang,
   heroPortraitCanvas,
+  finalBossPortraitCanvas,
   onFinish,
 }: DialogueBoxProps) {
   const t = TRANSLATIONS[lang];
@@ -325,11 +407,14 @@ export function DialogueBox({
     hero: t.dialogueHeroName,
     bolt: t.dialogueBoltName,
     book: t.dialogueBookName,
+    mom: t.dialogueMomName,
+    narrator: t.dialogueNarratorName,
     golem: t.bossGolemName,
     archmage: t.bossArchmageName,
     wyvern: t.bossWyvernName,
     colossus: t.bossColossusName,
     reaper: t.bossReaperName,
+    final_boss: t.bossFinalName,
   };
 
   const style = SPEAKER_STYLE[activeLine.speakerKey];
@@ -355,6 +440,8 @@ export function DialogueBox({
           <HeroSpritePortrait canvasSource={heroPortraitCanvas} />
         ) : activeLine.speakerKey === 'bolt' ? (
           <BoltPortrait />
+        ) : activeLine.speakerKey === 'final_boss' ? (
+          <FinalBossPortrait canvasSource={finalBossPortraitCanvas} />
         ) : (
           <div
             aria-hidden="true"

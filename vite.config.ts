@@ -4,9 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const isDesktop = mode === 'desktop' || process.env.VITE_BUILD_TARGET === 'desktop';
   return {
-    base: '/reruntuhan-langit/',
+    base: isDesktop ? './' : '/reruntuhan-langit/',
+    clearScreen: false,
     plugins: [
       react(),
       tailwindcss(),

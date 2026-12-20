@@ -1,8 +1,79 @@
 import { getSavedLanguage, saveLanguage, type Language } from '../i18n/translations';
-import type { ClearedLevelRecord, MagicLevels, SavedGameProgress } from '../types/game';
+import type {
+  ClearedLevelRecord,
+  LeaderboardEntry,
+  MagicLevels,
+  SavedGameProgress,
+} from '../types/game';
 
 export const GAME_PROGRESS_STORAGE_KEY = 'reruntuhan_langit_progress';
 export const CLEARED_LEVELS_STORAGE_KEY = 'reruntuhan_langit_cleared_levels';
+export const LEADERBOARD_STORAGE_KEY = 'reruntuhan_langit_leaderboard';
+
+export const SEAL_BOSS_LEVELS: readonly number[] = [5, 10, 15, 20, 25];
+export const FINAL_BOSS_LEVEL = 26;
+
+export function countCollectedSeals(clearedLevels: ClearedLevelRecord[]): number {
+  const clearedSet = new Set(clearedLevels.map((r) => r.level));
+  let count = 0;
+  for (const lv of SEAL_BOSS_LEVELS) {
+    if (clearedSet.has(lv)) count++;
+  }
+  return count;
+}
+
+export function computeFinalRank(
+  score: number,
+  totalTimeSeconds: number,
+  totalRelics: number,
+): 'S' | 'A' | 'B' | 'C' {
+  const timeBonus = Math.max(0, 1200 - totalTimeSeconds);
+  const rating = score + totalRelics * 120 + timeBonus * 2;
+  if (rating >= 14000) return 'S';
+  if (rating >= 9500) return 'A';
+  if (rating >= 5500) return 'B';
+  return 'C';
+}
+
+function normalizeLeaderboard(rawList: unknown): LeaderboardEntry[] {
+  if (!Array.isArray(rawList)) return [];
+  const entries: LeaderboardEntry[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const e = item as Record<string, unknown>;
+    if (
+      typeof e.id !== 'string' ||
+      typeof e.name !== 'string' ||
+      typeof e.score !== 'number' ||
+      !Number.isFinite(e.score)
+    ) {
+      continue;
+    }
+    const rank: 'S' | 'A' | 'B' | 'C' =
+      e.rank === 'S' || e.rank === 'A' || e.rank === 'B' || e.rank === 'C' ? e.rank : 'B';
+    entries.push({
+      id: e.id,
+      name: e.name.trim().slice(0, 12) || 'Arif',
+      score: Math.max(0, Math.floor(e.score)),
+      totalTimeSeconds:
+        typeof e.totalTimeSeconds === 'number' && Number.isFinite(e.totalTimeSeconds)
+          ? Math.max(0, Math.floor(e.totalTimeSeconds))
+          : 0,
+      totalRelics:
+        typeof e.totalRelics === 'number' && Number.isFinite(e.totalRelics)
+          ? Math.max(0, Math.floor(e.totalRelics))
+          : 0,
+      rank,
+      completedAt:
+        typeof e.completedAt === 'number' && Number.isFinite(e.completedAt)
+          ? e.completedAt
+          : Date.now(),
+    });
+  }
+  return entries
+    .sort((a, b) => b.score - a.score || a.totalTimeSeconds - b.totalTimeSeconds)
+    .slice(0, 10);
+}
 
 export const DEFAULT_MAGIC_LEVELS: MagicLevels = {
   fire: 1,
@@ -92,6 +163,8 @@ function createDefaultProgress(lang: Language): SavedGameProgress {
     clearedLevels: [],
     magicLevels: { ...DEFAULT_MAGIC_LEVELS },
     boltBefriended: false,
+    gameCompleted: false,
+    leaderboard: [],
   };
 }
 
@@ -102,6 +175,10 @@ function writeProgress(progress: SavedGameProgress): void {
     window.localStorage.setItem(
       CLEARED_LEVELS_STORAGE_KEY,
       JSON.stringify(progress.clearedLevels),
+    );
+    window.localStorage.setItem(
+      LEADERBOARD_STORAGE_KEY,
+      JSON.stringify(progress.leaderboard ?? []),
     );
     saveLanguage(progress.lang);
   } catch {
@@ -169,6 +246,16 @@ export function getSavedProgress(): LoadedProgressResult {
     const clearedLevels = normalizeRecords(obj.clearedLevels);
     const magicLevels = normalizeMagicLevels(obj.magicLevels);
     const boltBefriended = obj.boltBefriended === true;
+    const gameCompleted = obj.gameCompleted === true;
+    let leaderboard = normalizeLeaderboard(obj.leaderboard);
+    if (leaderboard.length === 0) {
+      try {
+        const rawLb = window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
+        if (rawLb) leaderboard = normalizeLeaderboard(JSON.parse(rawLb));
+      } catch {
+        // Ignore storage read failure
+      }
+    }
 
     const hasSavedRun =
       currentLevel > 1 ||
@@ -176,6 +263,8 @@ export function getSavedProgress(): LoadedProgressResult {
       score > 0 ||
       clearedLevels.length > 0 ||
       boltBefriended ||
+      gameCompleted ||
+      leaderboard.length > 0 ||
       magicLevels.fire > 1 ||
       magicLevels.ice > 1 ||
       magicLevels.mana > 1;
@@ -188,6 +277,8 @@ export function getSavedProgress(): LoadedProgressResult {
         clearedLevels,
         magicLevels,
         boltBefriended,
+        gameCompleted,
+        leaderboard,
       },
       hasSavedRun,
     };
@@ -232,6 +323,8 @@ export function saveClearedLevel(
     clearedLevels: nextCleared.sort((a, b) => a.level - b.level),
     magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
     boltBefriended: progress.boltBefriended === true,
+    gameCompleted: progress.gameCompleted === true || record.level === FINAL_BOSS_LEVEL,
+    leaderboard: progress.leaderboard ?? [],
   };
 
   writeProgress(updated);
@@ -266,6 +359,20 @@ export function saveMagicLevels(
   return updated;
 }
 
+export function unlockAllLevelsInStorage(
+  lang: Language = getSavedLanguage(),
+): SavedGameProgress {
+  const { progress } = getSavedProgress();
+  const updated: SavedGameProgress = {
+    ...progress,
+    highestLevel: Math.max(progress.highestLevel, FINAL_BOSS_LEVEL),
+    boltBefriended: true,
+    lang,
+  };
+  writeProgress(updated);
+  return updated;
+}
+
 export function saveActiveLevelState(
   currentLevel: number,
   score: number,
@@ -283,6 +390,57 @@ export function saveActiveLevelState(
     clearedLevels: progress.clearedLevels,
     magicLevels: magicLevels ? normalizeMagicLevels(magicLevels) : normalizeMagicLevels(progress.magicLevels),
     boltBefriended: progress.boltBefriended === true,
+    gameCompleted: progress.gameCompleted === true,
+    leaderboard: progress.leaderboard ?? [],
+  };
+  writeProgress(updated);
+  return updated;
+}
+
+export function saveLeaderboardEntry(
+  entry: Omit<LeaderboardEntry, 'id' | 'rank' | 'completedAt'>,
+  lang: Language = getSavedLanguage(),
+): { progress: SavedGameProgress; entry: LeaderboardEntry; isNewRecord: boolean } {
+  const { progress } = getSavedProgress();
+  const prevTopScore = progress.leaderboard?.[0]?.score ?? -1;
+  const newEntry: LeaderboardEntry = {
+    id: `run_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+    name: entry.name.trim().slice(0, 12) || 'Arif',
+    score: Math.max(0, Math.floor(entry.score)),
+    totalTimeSeconds: Math.max(0, Math.floor(entry.totalTimeSeconds)),
+    totalRelics: Math.max(0, Math.floor(entry.totalRelics)),
+    rank: computeFinalRank(entry.score, entry.totalTimeSeconds, entry.totalRelics),
+    completedAt: Date.now(),
+  };
+  const nextLb = normalizeLeaderboard([...(progress.leaderboard ?? []), newEntry]);
+  const updated: SavedGameProgress = {
+    ...progress,
+    lang,
+    gameCompleted: true,
+    leaderboard: nextLb,
+  };
+  writeProgress(updated);
+  return {
+    progress: updated,
+    entry: newEntry,
+    isNewRecord: newEntry.score > prevTopScore,
+  };
+}
+
+export function updateLeaderboardEntryName(
+  entryId: string,
+  name: string,
+  lang: Language = getSavedLanguage(),
+): SavedGameProgress {
+  const { progress } = getSavedProgress();
+  const cleanName = name.trim().slice(0, 12) || 'Arif';
+  const nextLb = (progress.leaderboard ?? []).map((item) =>
+    item.id === entryId ? { ...item, name: cleanName } : item,
+  );
+  const updated: SavedGameProgress = {
+    ...progress,
+    lang,
+    leaderboard: nextLb,
   };
   writeProgress(updated);
   return updated;
@@ -309,6 +467,7 @@ export function resetSavedProgress(lang: Language): SavedGameProgress {
     try {
       window.localStorage.removeItem(GAME_PROGRESS_STORAGE_KEY);
       window.localStorage.removeItem(CLEARED_LEVELS_STORAGE_KEY);
+      window.localStorage.removeItem(LEADERBOARD_STORAGE_KEY);
       saveLanguage(lang);
     } catch {
       // Ignore storage failures

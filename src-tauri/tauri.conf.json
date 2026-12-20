@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Reruntuhan Langit",
+  "version": "1.0.0",
+  "identifier": "com.arifpradana.reruntuhanlangit",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "bun run build:desktop",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Reruntuhan Langit — 2D Pixel Art Platformer",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 800,
+        "minHeight": 500,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "Arif Pradana",
+    "copyright": "Copyright © Arif Pradana",
+    "shortDescription": "Game platformer 2D pixel art Reruntuhan Langit",
+    "longDescription": "Reruntuhan Langit adalah game platformer 2D pixel art karya Arif Pradana dengan animasi sprite sheet, efek parallax berlapis, sihir elemen, pertarungan bos, dan cerita ilustrasi.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

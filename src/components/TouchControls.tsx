@@ -27,8 +27,10 @@ interface TouchControlsProps {
   boltAssistRemaining?: number;
   boltAssistCooldown?: number;
   boltAssistMaxCooldown?: number;
+  boltCompanionMode?: boolean;
   onTriggerBoltAssist?: () => void;
   onAction: (action: 'left' | 'right' | 'down' | 'jump' | 'attack', pressed: boolean) => void;
+  onCheatTap?: (code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight') => void;
   onTriggerShield: () => void;
   onTriggerIceAttack: () => void;
 }
@@ -58,8 +60,10 @@ export function TouchControls({
   boltAssistRemaining = 0,
   boltAssistCooldown = 0,
   boltAssistMaxCooldown = 14,
+  boltCompanionMode = false,
   onTriggerBoltAssist,
   onAction,
+  onCheatTap,
   onTriggerShield,
   onTriggerIceAttack,
 }: TouchControlsProps) {
@@ -117,6 +121,7 @@ export function TouchControls({
       }
       setKeyVisual(action, true);
       onAction(action, true);
+      onCheatTap?.(action === 'left' ? 'ArrowLeft' : 'ArrowRight');
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -137,6 +142,7 @@ export function TouchControls({
       downHeldRef.current = true;
       movedDuringDownHoldRef.current = false;
       onAction('down', true);
+      onCheatTap?.('ArrowDown');
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -173,6 +179,9 @@ export function TouchControls({
       }
       setKeyVisual(action, true);
       onAction(action, true);
+      if (action === 'jump') {
+        onCheatTap?.('ArrowUp');
+      }
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -339,11 +348,11 @@ export function TouchControls({
           {boltAssistUnlocked ? (
           <button
             type="button"
-            disabled={!boltAssistAvailable}
+            disabled={!boltAssistAvailable || boltCompanionMode}
             aria-label={t.boltAssistAria}
-            {...bindSkillTouch('bolt', boltAssistAvailable, () => onTriggerBoltAssist?.())}
+            {...bindSkillTouch('bolt', boltAssistAvailable && !boltCompanionMode, () => onTriggerBoltAssist?.())}
             className={`pixel-touch-btn touch-none select-none relative overflow-hidden flex h-11 min-w-[60px] sm:h-11 sm:min-w-[74px] short-landscape:h-[42px] short-landscape:min-w-[68px] flex-col items-center justify-center gap-0.5 rounded-md px-1.5 sm:px-2.5 whitespace-nowrap shrink-0 ${
-              boltAssistActive
+              boltCompanionMode || boltAssistActive
                 ? 'border-[#fef08a]/90 bg-[#ca8a04]/78 text-[#fef9c3]'
                 : boltAssistAvailable
                   ? pressed.bolt
@@ -352,7 +361,7 @@ export function TouchControls({
                   : 'border-white/18 bg-[#0f172a]/28 text-slate-200/75 cursor-not-allowed'
             }`}
           >
-            {!boltAssistActive && boltProgressPct > 0 ? (
+            {!boltCompanionMode && !boltAssistActive && boltProgressPct > 0 ? (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-y-0 left-0 bg-[#facc15]/28 transition-[width] duration-100"
@@ -361,7 +370,11 @@ export function TouchControls({
             ) : null}
             <div className="relative flex items-center gap-1">
               <Zap className="pixel-touch-shadow h-3.5 w-3.5 text-[#fef08a]" />
-              {boltAssistActive ? (
+              {boltCompanionMode ? (
+                <span className="pixel-touch-shadow font-pixel text-[7.5px] font-bold text-[#fef9c3] leading-none">
+                  {t.boltCompanionActive}
+                </span>
+              ) : boltAssistActive ? (
                 <span className="pixel-touch-shadow font-mono-tabular text-[10px] font-bold text-[#fef9c3] leading-none">
                   {boltAssistRemaining.toFixed(1)}s
                 </span>

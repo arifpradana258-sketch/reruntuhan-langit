@@ -44,6 +44,10 @@ export function isBoltRivalLevel(loopNumber: number): boolean {
   return loopNumber === 4;
 }
 
+export function isFinalBossLevel(loopNumber: number): boolean {
+  return loopNumber === 26;
+}
+
 export const BOSS_ROTATION: readonly BossKind[] = [
   'stone_golem',
   'crystal_archmage',
@@ -59,9 +63,11 @@ export const TRAINING_BOSS_ROTATION: readonly BossKind[] = [
   'ember_wyvern',
   'storm_colossus',
   'shadow_reaper',
+  'final_boss',
 ];
 
 export function pickBossKindForLevel(loopNumber: number): BossKind {
+  if (isFinalBossLevel(loopNumber)) return 'final_boss';
   const bossTier = Math.max(1, Math.floor(loopNumber / 5));
   return BOSS_ROTATION[(bossTier - 1) % BOSS_ROTATION.length];
 }
@@ -639,6 +645,64 @@ function buildLevelWithSeed(
       arenaMinX: 130,
       arenaMaxX: arenaW - 130,
       bossSpawnX: arenaW - 330,
+      bossSpawnY: groundY,
+    };
+  }
+
+  // =========================================================================
+  // LEVEL 26 FINAL BOSS ARENA: PENYIHIR HITAM RAKSASA (3 One-Way Platforms)
+  // =========================================================================
+  if (isFinalBossLevel(loopNumber)) {
+    const arenaW = 1440;
+    const groundY = GROUND_Y;
+    const finalPlatforms: Platform[] = [
+      { id: 'final_ground', x: 0, y: groundY, w: arenaW, h: 190, kind: 'ground' },
+      // Left mid-height one-way platform (easy 1 jump apex ~138px, above low sweep)
+      { id: 'final_plat_left', x: 150, y: groundY - 114, w: 210, h: 28, kind: 'floating', oneWay: true },
+      // Right mid-height one-way platform
+      { id: 'final_plat_right', x: arenaW - 360, y: groundY - 114, w: 210, h: 28, kind: 'floating', oneWay: true },
+      // Center-top one-way platform (reachable from left/right platforms, clear of top HUD/boss bar)
+      { id: 'final_plat_top', x: 605, y: groundY - 216, w: 230, h: 28, kind: 'floating', oneWay: true },
+    ];
+    const finalCollectibles: Collectible[] = [
+      { id: 'fc1', x: 255, y: groundY - 154, kind: 'crystal', collected: false, bobOffset: 0.3 },
+      { id: 'fc2', x: 720, y: groundY - 256, kind: 'rune', collected: false, bobOffset: 1.1 },
+      { id: 'fc3', x: arenaW - 255, y: groundY - 154, kind: 'crystal', collected: false, bobOffset: 2.0 },
+    ];
+    const finalProps: WorldProp[] = [
+      { x: 96, y: groundY, kind: 'stone_statue', scale: 1.05 },
+      { x: 390, y: groundY, kind: 'rune_pillar', scale: 1.0 },
+      { x: 720, y: groundY, kind: 'ring_monolith', scale: 1.18 },
+      { x: arenaW - 390, y: groundY, kind: 'rune_pillar', scale: 1.0 },
+      { x: arenaW - 96, y: groundY, kind: 'stone_statue', scale: 1.05 },
+    ];
+    const finalFlowers: FlowerPatch[] = [
+      { x: 205, y: groundY, color: 'blue' },
+      { x: 520, y: groundY, color: 'white' },
+      { x: 920, y: groundY, color: 'blue' },
+      { x: arenaW - 205, y: groundY, color: 'gold' },
+    ];
+
+    return {
+      biome: 'obsidian_storm',
+      platforms: finalPlatforms,
+      collectibles: finalCollectibles,
+      hazards: [],
+      checkpoints: [],
+      props: finalProps,
+      flowers: finalFlowers,
+      goalX: -9999,
+      goalY: groundY,
+      spawnX: 220,
+      spawnY: groundY,
+      worldWidth: arenaW,
+      layoutSeed: seed,
+      signature: 'FINAL_BOSS_LV26',
+      isBossLevel: true,
+      bossKind: 'final_boss',
+      arenaMinX: 110,
+      arenaMaxX: arenaW - 110,
+      bossSpawnX: arenaW - 390,
       bossSpawnY: groundY,
     };
   }

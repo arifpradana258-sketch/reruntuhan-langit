@@ -61,7 +61,13 @@ export interface TranslationStrings {
   bossColossusName: string;
   bossReaperName: string;
   bossBoltName: string;
+  bossFinalName: string;
   bossDefeatedLabel: string;
+  bossPhaseLabel: (phase: 1 | 2) => string;
+  sealProgressLabel: (collected: number, total: number) => string;
+  finalLevelBadge: string;
+  homeCrystalHint: string;
+  boltCompanionActive: string;
   // Magic / Mana Levels & Bonus Sanctuary
   magicStatusPrefix: string;
   fireMagicShort: string;
@@ -101,9 +107,35 @@ export interface TranslationStrings {
   levelSelectEmpty: string;
   startRegionOne: string;
   levelClearedBadge: string;
+  levelUnlockedBadge: string;
   levelReplayBtn: string;
+  levelPlayBtn: string;
   levelCurrentBadge: string;
   levelCloseBtn: string;
+  finalBossBadge: string;
+  manaShrineBadge: string;
+  cheatUnlockedAllTitle: string;
+  cheatUnlockedAllDesc: string;
+  tabLevels: string;
+  tabLeaderboard: string;
+  // Victory / Ending & Leaderboard
+  victoryTitle: string;
+  victoryDesc: string;
+  rankLabel: string;
+  newRecordBadge: string;
+  leaderboardTitle: string;
+  leaderboardEmpty: string;
+  leaderboardNamePlaceholder: string;
+  leaderboardSaveBtn: string;
+  leaderboardSavedBadge: string;
+  colRank: string;
+  colName: string;
+  colScore: string;
+  colTime: string;
+  colRelics: string;
+  continueEndlessBtn: string;
+  replayFinalBtn: string;
+  mainMenuBtn: string;
   // Touch Controls
   moveLeftAria: string;
   moveRightAria: string;
@@ -138,15 +170,22 @@ export interface TranslationStrings {
   storyPrevBtn: string;
   storyStartBtn: string;
   storyScenes: { title: string; speaker?: string; text: string }[];
+  endingFinishBtn: string;
+  endingScenes: { title: string; speaker?: string; text: string }[];
   // In-game JRPG Dialogue
   dialogueSkipBtn: string;
   dialogueHeroName: string;
   dialogueBoltName: string;
   dialogueBookName: string;
+  dialogueMomName: string;
+  dialogueNarratorName: string;
   dialogueLockedHint: (region: number) => string;
   inGameDialogues: Record<
     string,
-    { speakerKey: 'hero' | 'bolt' | 'book' | 'golem' | 'archmage' | 'wyvern' | 'colossus' | 'reaper'; text: string }[]
+    {
+      speakerKey: 'hero' | 'bolt' | 'book' | 'mom' | 'narrator' | 'golem' | 'archmage' | 'wyvern' | 'colossus' | 'reaper' | 'final_boss';
+      text: string;
+    }[]
   >;
   // Debug Panel
   debugPanelTitle: string;
@@ -211,7 +250,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     bossColossusName: 'KOLOSUS PETIR',
     bossReaperName: 'MALAIKAT BAYANGAN',
     bossBoltName: 'BOLT',
+    bossFinalName: 'PENYIHIR HITAM RAKSASA',
     bossDefeatedLabel: 'TUMBANG',
+    bossPhaseLabel: (phase) => `FASE ${phase}`,
+    sealProgressLabel: (collected, total) => `Segel: ${collected}/${total} · Final Lv. 26`,
+    finalLevelBadge: 'FINAL · LV. 26',
+    homeCrystalHint: 'Ambil Kristal Pulang!',
+    boltCompanionActive: 'SIAGA',
     magicStatusPrefix: 'Sihir',
     fireMagicShort: 'Api',
     iceMagicShort: 'Es',
@@ -251,9 +296,35 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       'Belum ada level yang selesai. Selesaikan Wilayah 1 terlebih dahulu untuk membukanya di sini!',
     startRegionOne: 'Mulai Wilayah 1',
     levelClearedBadge: 'Selesai',
+    levelUnlockedBadge: 'Terbuka',
     levelReplayBtn: 'Ulangi',
+    levelPlayBtn: 'Mainkan',
     levelCurrentBadge: 'Aktif',
     levelCloseBtn: 'Tutup',
+    finalBossBadge: 'Bos Terakhir',
+    manaShrineBadge: 'Kuil Mana',
+    cheatUnlockedAllTitle: 'KODE CHEAT AKTIF!',
+    cheatUnlockedAllDesc: 'Semua 26 level & skill pendamping terbuka!',
+    tabLevels: 'Level',
+    tabLeaderboard: 'Papan Skor',
+    victoryTitle: 'SELAMAT! KALIAN PULANG!',
+    victoryDesc:
+      'Kristal Pulang membawa Arif terbangun di kamarnya. Saat menatap cermin, rambut abu-abu dan pupil matanya yang merah membuktikan petualangan bersama Bolt bukan sekadar mimpi!',
+    rankLabel: 'Peringkat',
+    newRecordBadge: 'REKOR BARU!',
+    leaderboardTitle: 'PAPAN SKOR LOKAL (TOP 10)',
+    leaderboardEmpty: 'Belum ada catatan tamat. Kalahkan Penyihir Hitam Raksasa di Wilayah 26!',
+    leaderboardNamePlaceholder: 'Nama pemain (maks 12)',
+    leaderboardSaveBtn: 'Simpan',
+    leaderboardSavedBadge: 'Tersimpan',
+    colRank: '#',
+    colName: 'Nama',
+    colScore: 'Skor',
+    colTime: 'Waktu',
+    colRelics: 'Relik',
+    continueEndlessBtn: 'Lanjut Lv. 27+',
+    replayFinalBtn: 'Ulang Final',
+    mainMenuBtn: 'Menu Utama',
     moveLeftAria: 'Gerak Kiri',
     moveRightAria: 'Gerak Kanan',
     crouchLabel: 'Jongkok',
@@ -307,10 +378,38 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
         text: 'Saat ia membuka mata, kamarnya telah menghilang. Di hadapannya terbentang pulau-pulau melayang di bawah langit biru—dunia sihir yang selama ini ia yakini benar-benar nyata. Petualangannya dimulai sekarang!',
       },
     ],
+    endingFinishBtn: 'Lihat Hasil!',
+    endingScenes: [
+      {
+        title: 'Kekalahan Penyihir Hitam',
+        text: 'Setelah mengalahkan Penyihir Hitam Raksasa, langit di Reruntuhan Langit kembali tenang. Portal Kristal Pulang pun bersinar di hadapan Arif dan Bolt.',
+      },
+      {
+        title: 'Kembali ke Dunia Nyata',
+        text: 'Arif dan Bolt melangkah masuk ke dalam portal untuk kembali ke dunia nyata. Seketika cahaya biru menyilaukan menyelimuti pandangan mereka...',
+      },
+      {
+        title: 'Terbangun di Kamar',
+        speaker: 'Arif',
+        text: 'Tiba-tiba saja Arif terbangun dari tidurnya. "Hah... itu hanya mimpi, ya? Aku kira nyata. Sepertinya aku kebanyakan mengkhayal sampai-sampai mimpi seaneh itu."',
+      },
+      {
+        title: 'Panggilan Ibu',
+        speaker: 'Ibu Arif',
+        text: '"Arif, bangun! Nanti telat ke sekolah, lho!"',
+      },
+      {
+        title: 'Bayangan di Cermin',
+        speaker: 'Arif',
+        text: 'Arif pun berjalan ke kamar mandi untuk membersihkan diri. Saat melihat ke cermin, rambut Arif berubah menjadi abu-abu dan pupil matanya menjadi merah seperti di mimpi. "Ternyata... itu bukan mimpi!"',
+      },
+    ],
     dialogueSkipBtn: 'Lewati',
     dialogueHeroName: 'Arif',
     dialogueBoltName: 'Bolt',
     dialogueBookName: 'Buku Sihir',
+    dialogueMomName: 'Ibu Arif',
+    dialogueNarratorName: 'Epilog',
     dialogueLockedHint: (region) => `Wilayah ${region}`,
     inGameDialogues: {
       level1_start: [
@@ -365,6 +464,25 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       boss_shadow_reaper: [
         { speakerKey: 'reaper', text: 'Penjual tua itu memang selalu memilih orang yang keras kepala sepertimu...' },
         { speakerKey: 'hero', text: 'Tunggu—kau mengenal kakek penjual buku itu?! Siapa kalian sebenarnya?!' },
+        { speakerKey: 'book', text: 'Kelima segel akhirnya lengkap. Gerbang menuju Wilayah 26 telah terbuka!' },
+      ],
+      final_boss_intro: [
+        { speakerKey: 'final_boss', text: 'Berani sekali dua manusia fana melangkah masuk ke takhta malamku!' },
+        { speakerKey: 'bolt', text: 'Jangan takut, Arif! Kali ini aku bakal terus bertarung di sisimu dari awal sampai akhir!' },
+        { speakerKey: 'hero', text: 'Ayo, Bolt! Kita rebut Kristal Pulang dari penyihir hitam itu dan pulang bersama!' },
+      ],
+      final_boss_phase2: [
+        { speakerKey: 'final_boss', text: 'Mustahil... kalian sanggup melukaiku?! Saksikan kekuatan penuh bayangan abadi!' },
+        { speakerKey: 'bolt', text: 'Hati-hati, auranya makin cepat! Manfaatkan platform di atas untuk menghindar!' },
+      ],
+      final_boss_ending: [
+        { speakerKey: 'bolt', text: 'Kita berhasil, Arif! Penyihir hitam itu tumbang dan Kristal Pulang bersinar di depan kita! Ayo melangkah masuk ke portalnya!' },
+        { speakerKey: 'narrator', text: 'Setelah melangkah ke dalam portal bersama Bolt untuk kembali ke dunia nyata, cahaya putih menyilaukan mata—dan tiba-tiba Arif terbangun dari tidurnya di kamar.' },
+        { speakerKey: 'hero', text: 'Hah... itu hanya mimpi, ya? Aku kira nyata. Sepertinya aku kebanyakan mengkhayal sampai-sampai mimpi seaneh itu...' },
+        { speakerKey: 'mom', text: 'Arif, bangun! Nanti telat ke sekolah, lho!' },
+        { speakerKey: 'hero', text: 'Iya, Bu!' },
+        { speakerKey: 'narrator', text: 'Arif pun berjalan ke kamar mandi untuk membersihkan diri. Namun saat menatap cermin, ia terdiam—rambutnya berubah menjadi abu-abu dan pupil matanya menyala merah, persis seperti di dalam mimpi.' },
+        { speakerKey: 'hero', text: 'Ternyata... itu bukan mimpi!' },
       ],
     },
     debugPanelTitle: 'Uji Animasi & Wilayah',
@@ -427,7 +545,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     bossColossusName: 'STORM COLOSSUS',
     bossReaperName: 'SHADOW REAPER',
     bossBoltName: 'BOLT',
+    bossFinalName: 'GIANT DARK MAGE',
     bossDefeatedLabel: 'DEFEATED',
+    bossPhaseLabel: (phase) => `PHASE ${phase}`,
+    sealProgressLabel: (collected, total) => `Seals: ${collected}/${total} · Final Lv. 26`,
+    finalLevelBadge: 'FINAL · LV. 26',
+    homeCrystalHint: 'Claim the Home Crystal!',
+    boltCompanionActive: 'ALLY',
     magicStatusPrefix: 'Magic',
     fireMagicShort: 'Fire',
     iceMagicShort: 'Ice',
@@ -467,9 +591,35 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       'No levels cleared yet. Complete Region 1 first to unlock it in this menu!',
     startRegionOne: 'Start Region 1',
     levelClearedBadge: 'Cleared',
+    levelUnlockedBadge: 'Unlocked',
     levelReplayBtn: 'Replay',
+    levelPlayBtn: 'Play',
     levelCurrentBadge: 'Active',
     levelCloseBtn: 'Close',
+    finalBossBadge: 'Final Boss',
+    manaShrineBadge: 'Mana Shrine',
+    cheatUnlockedAllTitle: 'CHEAT ACTIVATED!',
+    cheatUnlockedAllDesc: 'All 26 regions & ally skills unlocked!',
+    tabLevels: 'Levels',
+    tabLeaderboard: 'Leaderboard',
+    victoryTitle: 'HOME AT LAST!',
+    victoryDesc:
+      'The Home Crystal awakens Arif back in his bedroom—yet his silver-gray hair and crimson eyes in the mirror prove his adventure with Bolt was never a dream!',
+    rankLabel: 'Rank',
+    newRecordBadge: 'NEW RECORD!',
+    leaderboardTitle: 'LOCAL LEADERBOARD (TOP 10)',
+    leaderboardEmpty: 'No clears yet. Defeat the Giant Dark Mage in Region 26!',
+    leaderboardNamePlaceholder: 'Player name (max 12)',
+    leaderboardSaveBtn: 'Save',
+    leaderboardSavedBadge: 'Saved',
+    colRank: '#',
+    colName: 'Name',
+    colScore: 'Score',
+    colTime: 'Time',
+    colRelics: 'Relics',
+    continueEndlessBtn: 'Continue Lv. 27+',
+    replayFinalBtn: 'Replay Final',
+    mainMenuBtn: 'Main Menu',
     moveLeftAria: 'Move Left',
     moveRightAria: 'Move Right',
     crouchLabel: 'Crouch',
@@ -523,10 +673,38 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
         text: 'When he finally woke up, his bedroom was gone. Floating stone islands stretched across a vast sunlit sky—the magical world he always dreamed of was real. His journey begins now!',
       },
     ],
+    endingFinishBtn: 'View Results!',
+    endingScenes: [
+      {
+        title: 'Defeat of the Dark Mage',
+        text: 'After defeating the Giant Dark Mage, the sky above Sky Ruins grew calm once more. The glowing Home Crystal portal opened before Arif and Bolt.',
+      },
+      {
+        title: 'Returning to Reality',
+        text: 'Arif and Bolt stepped into the portal to return to the real world. In a flash, blinding blue light enveloped them both...',
+      },
+      {
+        title: 'Waking Up at Home',
+        speaker: 'Arif',
+        text: 'Suddenly, Arif woke up in his bed. "Huh... was that just a dream? I thought it was real. I guess I daydreamed so much that I had a weird dream like that."',
+      },
+      {
+        title: 'Morning Call',
+        speaker: "Arif's Mom",
+        text: `"Arif, wake up! You'll be late for school!"`,
+      },
+      {
+        title: 'Reflection in the Mirror',
+        speaker: 'Arif',
+        text: 'Arif walked into the bathroom to wash up. When he looked in the mirror, his hair had turned gray and his pupils glowed crimson just like in his dream. "So... it wasn\'t a dream after all!"',
+      },
+    ],
     dialogueSkipBtn: 'Skip',
     dialogueHeroName: 'Arif',
     dialogueBoltName: 'Bolt',
     dialogueBookName: 'Grimoire',
+    dialogueMomName: "Arif's Mom",
+    dialogueNarratorName: 'Epilogue',
     dialogueLockedHint: (region) => `Region ${region}`,
     inGameDialogues: {
       level1_start: [
@@ -581,6 +759,25 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       boss_shadow_reaper: [
         { speakerKey: 'reaper', text: 'That old shopkeeper always picks the most stubborn believers...' },
         { speakerKey: 'hero', text: 'Wait—you know the old bookseller?! Who are you all, really?!' },
+        { speakerKey: 'book', text: 'All five seals are complete. The gate to Region 26 is now open!' },
+      ],
+      final_boss_intro: [
+        { speakerKey: 'final_boss', text: 'How dare two mortal children trespass into my throne of eternal night!' },
+        { speakerKey: 'bolt', text: 'Stay sharp, Arif! I am fighting right beside you from start to finish!' },
+        { speakerKey: 'hero', text: 'Let us do this, Bolt! Claim the Home Crystal and head home together!' },
+      ],
+      final_boss_phase2: [
+        { speakerKey: 'final_boss', text: 'Impossible... you wounded me?! Witness the true wrath of endless shadow!' },
+        { speakerKey: 'bolt', text: 'Watch out—he just got way faster! Use the upper platforms to dodge!' },
+      ],
+      final_boss_ending: [
+        { speakerKey: 'bolt', text: 'We did it, Arif! The dark mage is defeated and the Home Crystal is glowing! Let us step through the portal!' },
+        { speakerKey: 'narrator', text: 'As Arif and Bolt stepped into the portal to return to the real world, a blinding light flashed—and suddenly Arif woke up in his own bed.' },
+        { speakerKey: 'hero', text: 'Huh... was that all just a dream? It felt so real. Guess I have been daydreaming too much lately...' },
+        { speakerKey: 'mom', text: 'Arif, wake up! You are going to be late for school!' },
+        { speakerKey: 'hero', text: 'Yes, Mom!' },
+        { speakerKey: 'narrator', text: 'Arif walked into the bathroom to wash up. When he looked into the mirror, he froze—his hair had turned silver-gray and his pupils glowed crimson red, just like in the dream.' },
+        { speakerKey: 'hero', text: 'So... it really was not a dream!' },
       ],
     },
     debugPanelTitle: 'Sprite & Region Lab',

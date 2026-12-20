@@ -1,4 +1,5 @@
 import { Gamepad2, LogOut, Music, Pause, RotateCcw, Swords, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { TRANSLATIONS, type Language } from '../i18n/translations';
 import type { BossKind, GameState, HudSnapshot } from '../types/game';
 import { LanguageToggle } from './LanguageToggle';
@@ -49,7 +50,37 @@ const BOSS_THEME: Record<
     highlight: 'bg-[#fef9c3]',
     shadow: 'bg-[#854d0e]',
   },
+  final_boss: {
+    badge: 'bg-[#4c1d95]',
+    title: 'text-[#5eead4]',
+    bar: 'bg-[#7e22ce]',
+    highlight: 'bg-[#f0abfc]',
+    shadow: 'bg-[#2e1065]',
+  },
 };
+
+function BossPortraitThumb({ source }: { source: HTMLCanvasElement | null | undefined }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !source) return;
+    canvas.width = source.width;
+    canvas.height = source.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0);
+  }, [source]);
+  if (!source) return null;
+  return (
+    <canvas
+      ref={ref}
+      aria-label="Final Boss Portrait"
+      className="pixelated h-11 w-auto sm:h-12 shrink-0 border-2 border-[#7e22ce] bg-[#140e24]/90 shadow-[0_3px_0_rgba(12,16,26,0.9)]"
+    />
+  );
+}
 
 interface PixelHudProps {
   hud: HudSnapshot;
@@ -58,6 +89,8 @@ interface PixelHudProps {
   muted: boolean;
   bgmMuted: boolean;
   showTouchControls: boolean;
+  sealsCollected?: number;
+  finalBossPortraitCanvas?: HTMLCanvasElement | null;
   onChangeLang: (lang: Language) => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
@@ -76,6 +109,8 @@ export function PixelHud({
   muted,
   bgmMuted,
   showTouchControls,
+  sealsCollected = 0,
+  finalBossPortraitCanvas,
   onChangeLang,
   onToggleMute,
   onToggleBgm,
@@ -214,6 +249,18 @@ export function PixelHud({
               <span className="text-[#82e25c]">{t.bonusLevelBadge}</span>
             </>
           ) : null}
+          {!hud.isTrainingArena ? (
+            <>
+              <span aria-hidden="true" className="text-[#9cc0e3]">
+                ·
+              </span>
+              <span className={hud.isFinalLevel ? 'text-[#5eead4]' : 'text-[#fde68a]'}>
+                {hud.isFinalLevel
+                  ? t.finalLevelBadge
+                  : t.sealProgressLabel(sealsCollected, 5)}
+              </span>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -327,75 +374,93 @@ export function PixelHud({
         <LanguageToggle lang={lang} onChange={onChangeLang} compact />
       </div>
 
-      {/* Centered Boss HP Bar for every 5th level */}
+      {/* Centered Boss HP Bar */}
       {(gameState === 'PLAYING' || gameState === 'PAUSED') && hud.boss ? (() => {
         const theme = BOSS_THEME[hud.boss.kind];
+        const isFinalBoss = hud.boss.kind === 'final_boss';
         const bossName =
-          hud.boss.kind === 'bolt'
-            ? t.bossBoltName
-            : hud.boss.kind === 'crystal_archmage'
-              ? t.bossArchmageName
-              : hud.boss.kind === 'ember_wyvern'
-                ? t.bossWyvernName
-                : hud.boss.kind === 'storm_colossus'
-                  ? t.bossColossusName
-                  : hud.boss.kind === 'shadow_reaper'
-                    ? t.bossReaperName
-                    : hud.isTrainingArena
-                      ? t.trainingDummyName
-                      : t.bossGolemName;
+          isFinalBoss
+            ? t.bossFinalName
+            : hud.boss.kind === 'bolt'
+              ? t.bossBoltName
+              : hud.boss.kind === 'crystal_archmage'
+                ? t.bossArchmageName
+                : hud.boss.kind === 'ember_wyvern'
+                  ? t.bossWyvernName
+                  : hud.boss.kind === 'storm_colossus'
+                    ? t.bossColossusName
+                    : hud.boss.kind === 'shadow_reaper'
+                      ? t.bossReaperName
+                      : hud.isTrainingArena
+                        ? t.trainingDummyName
+                        : t.bossGolemName;
         return (
-          <div className="pointer-events-none fixed inset-x-0 top-[104px] sm:top-[76px] short-landscape:top-[58px] z-10 flex justify-center px-3">
-            <div className="w-full max-w-xs sm:max-w-sm bg-[#1b1f2c]/80 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1] ${
-                      hud.isTrainingArena && hud.boss.kind === 'stone_golem'
-                        ? 'bg-[#0284c7]'
-                        : theme.badge
-                    }`}
-                  >
-                    {hud.isTrainingArena
-                      ? t.trainingDummyPrefix
-                      : hud.boss.kind === 'bolt'
-                        ? t.rivalPrefix
-                        : t.bossPrefix}
-                  </span>
-                  <span
-                    className={`font-pixel text-[9px] sm:text-[10px] tracking-wider ${
-                      hud.isTrainingArena && hud.boss.kind === 'stone_golem'
-                        ? 'text-[#bae6fd]'
-                        : theme.title
-                    }`}
-                  >
-                    {bossName}
+          <div className="pointer-events-none fixed inset-x-0 top-[104px] sm:top-[76px] short-landscape:top-[58px] z-10 flex flex-col items-center gap-1.5 px-3">
+            <div className="flex w-full max-w-xs sm:max-w-md items-center justify-center gap-2">
+              {isFinalBoss ? (
+                <BossPortraitThumb source={finalBossPortraitCanvas} />
+              ) : null}
+              <div className="min-w-0 flex-1 max-w-sm bg-[#1b1f2c]/82 px-2.5 py-1.5 shadow-[0_4px_0_rgba(12,16,26,0.9)] border-2 border-[#4f5469]">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 font-pixel text-[8px] text-[#fff8e1] ${
+                        hud.isTrainingArena && hud.boss.kind === 'stone_golem'
+                          ? 'bg-[#0284c7]'
+                          : theme.badge
+                      }`}
+                    >
+                      {hud.isTrainingArena
+                        ? t.trainingDummyPrefix
+                        : hud.boss.kind === 'bolt'
+                          ? t.rivalPrefix
+                          : t.bossPrefix}
+                    </span>
+                    <span
+                      className={`truncate font-pixel text-[9px] sm:text-[10px] tracking-wider ${
+                        hud.isTrainingArena && hud.boss.kind === 'stone_golem'
+                          ? 'text-[#bae6fd]'
+                          : theme.title
+                      }`}
+                    >
+                      {bossName}
+                    </span>
+                    {isFinalBoss && hud.boss.phase && !hud.boss.defeated ? (
+                      <span className="shrink-0 font-mono-tabular text-[9px] font-bold text-[#fde047]">
+                        · {t.bossPhaseLabel(hud.boss.phase)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="shrink-0 font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
+                    {hud.boss.defeated
+                      ? t.bossDefeatedLabel
+                      : `${hud.boss.hp}/${hud.boss.maxHp}`}
                   </span>
                 </div>
-                <span className="font-mono-tabular text-[10px] sm:text-xs font-bold text-[#f5ebd3]">
-                  {hud.boss.defeated
-                    ? t.bossDefeatedLabel
-                    : `${hud.boss.hp}/${hud.boss.maxHp}`}
-                </span>
-              </div>
-              <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
-                <div
-                  className={`relative h-full transition-[width] duration-150 ${theme.bar}`}
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
-                  }}
-                >
-                  <div className={`h-[2px] w-full ${theme.highlight}`} />
-                  <div className={`absolute inset-x-0 bottom-0 h-[2px] ${theme.shadow}`} />
-                </div>
-                {/* Pixel bar notches */}
-                <div className="pointer-events-none absolute inset-0 flex justify-evenly">
-                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
-                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
-                  <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                <div className="relative h-3 sm:h-3.5 w-full bg-[#2b3042] p-[2px]">
+                  <div
+                    className={`relative h-full transition-[width] duration-150 ${theme.bar}`}
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
+                    }}
+                  >
+                    <div className={`h-[2px] w-full ${theme.highlight}`} />
+                    <div className={`absolute inset-x-0 bottom-0 h-[2px] ${theme.shadow}`} />
+                  </div>
+                  {/* Pixel bar notches */}
+                  <div className="pointer-events-none absolute inset-0 flex justify-evenly">
+                    <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                    <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                    <span className="h-full w-[2px] bg-[#1b1f2c]/55" />
+                  </div>
                 </div>
               </div>
             </div>
+            {hud.homeCrystalDropped && !hud.homeCrystalCollected ? (
+              <span className="font-pixel text-[10px] sm:text-xs text-[#fde047] drop-shadow-[0_2px_0_#0f172a] animate-pulse">
+                {t.homeCrystalHint}
+              </span>
+            ) : null}
           </div>
         );
       })() : null}

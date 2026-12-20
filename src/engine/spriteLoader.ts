@@ -1,8 +1,8 @@
 import type {
   AttackFrameDef,
-  BoltAnimName,
   BoltJsonConfig,
   FinalAttackConfig,
+  FinalBossJsonConfig,
   GolemJsonConfig,
   HujanEsConfig,
   HujanEsEffectName,
@@ -12,6 +12,7 @@ import type {
   LoadedBoltAssets,
   LoadedCrouchWalkAssets,
   LoadedFinalAttackAssets,
+  LoadedFinalBossAssets,
   LoadedGolemAssets,
   LoadedHujanEsAssets,
   LoadedIceAttackAssets,
@@ -35,8 +36,14 @@ const JONGKOK_JALAN_CONFIG_URL = resolveAssetUrl('assets/aistudio/jongkok_jalan_
 const GOLEM_CONFIG_URL = resolveAssetUrl('assets/aistudio/golem_batu_1989bbc7.json');
 const FINAL_ATTACK_CONFIG_URL = resolveAssetUrl('assets/aistudio/final_attack_c0355db5.json');
 const CREATOR_LOGO_URL = resolveAssetUrl('assets/aistudio/logo_arif_55543f44.png');
-const BOLT_CONFIG_URL = resolveAssetUrl('assets/aistudio/bolt-animasi_efb3026a.json');
-const BOLT_SPRITESHEET_URL = resolveAssetUrl('assets/aistudio/bolt-sprite_83caa417.png');
+const BOLT_CONFIG_URL = resolveAssetUrl('assets/aistudio/bolt_91c6341a.json');
+const BOLT_SPRITESHEET_URL = resolveAssetUrl('assets/aistudio/bolt_4e177f04.png');
+const BOLT_EFFECT_URL = resolveAssetUrl('assets/aistudio/bolt_efek_37f8b4bf.png');
+const BOLT_PORTRAIT_URL = resolveAssetUrl('assets/aistudio/bolt_portrait_bd70b692.png');
+const FINAL_BOSS_CONFIG_URL = resolveAssetUrl('assets/aistudio/final_boss_eade71b1.json');
+const FINAL_BOSS_IMAGE_URL = resolveAssetUrl('assets/aistudio/final_boss_67e9ad0b.png');
+const FINAL_BOSS_EFFECT_URL = resolveAssetUrl('assets/aistudio/final_boss_efek_3e61f9ac.png');
+const FINAL_BOSS_PORTRAIT_URL = resolveAssetUrl('assets/aistudio/final_boss_portrait_8750265f.png');
 
 const SERANGAN_IMAGE_CANDIDATES = [
   resolveAssetUrl('assets/aistudio/serangan_8da44b7e.png'),
@@ -1198,50 +1205,147 @@ async function loadIceRainAssets(
 
 async function loadBoltAssets(): Promise<LoadedBoltAssets | null> {
   try {
-    const [cfg, sheetImg] = await Promise.all([
+    const [cfg, sheetImg, effectImg, portraitImg] = await Promise.all([
       fetch(BOLT_CONFIG_URL).then((r) => {
-        if (!r.ok) throw new Error(`Gagal memuat bolt-animasi.json: ${r.status}`);
+        if (!r.ok) throw new Error(`Gagal memuat bolt.json: ${r.status}`);
         return r.json() as Promise<BoltJsonConfig>;
       }),
       loadImage(BOLT_SPRITESHEET_URL),
+      loadImage(BOLT_EFFECT_URL),
+      loadImage(BOLT_PORTRAIT_URL),
     ]);
 
-    const { frameWidth, frameHeight, animations } = cfg;
-    const frames = {} as Record<BoltAnimName, HTMLCanvasElement[]>;
-    const names = Object.keys(animations) as BoltAnimName[];
-
-    for (const animName of names) {
-      const def = animations[animName];
-      const list: HTMLCanvasElement[] = [];
-      for (let col = 0; col < def.frames; col++) {
-        const c = document.createElement('canvas');
-        c.width = frameWidth;
-        c.height = frameHeight;
-        const ctx = c.getContext('2d');
-        if (ctx) {
-          ctx.imageSmoothingEnabled = false;
-          ctx.clearRect(0, 0, frameWidth, frameHeight);
-          ctx.drawImage(
-            sheetImg,
-            col * frameWidth,
-            def.row * frameHeight,
-            frameWidth,
-            frameHeight,
-            0,
-            0,
-            frameWidth,
-            frameHeight,
-          );
-          if (hasOpaqueWhiteCorner(c)) {
-            stripExteriorWhiteBackground(c);
-          }
+    const characterFrames: HTMLCanvasElement[] = [];
+    const frameIndexByName: Record<string, number> = { ...(cfg.meta.frameIndexByName ?? {}) };
+    const sorted = [...cfg.characterFrames].sort((a, b) => a.index - b.index);
+    for (const f of sorted) {
+      const fw = f.width || cfg.character.frameWidth;
+      const fh = f.height || cfg.character.frameHeight;
+      const c = document.createElement('canvas');
+      c.width = fw;
+      c.height = fh;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, fw, fh);
+        ctx.drawImage(sheetImg, f.x, f.y, fw, fh, 0, 0, fw, fh);
+        if (hasOpaqueWhiteCorner(c)) {
+          stripExteriorWhiteBackground(c);
         }
-        list.push(c);
       }
-      frames[animName] = list;
+      characterFrames[f.index] = c;
+      if (f.name) {
+        frameIndexByName[f.name] = f.index;
+      }
     }
 
-    return { config: cfg, frames };
+    const effectFrames: Record<string, HTMLCanvasElement> = {};
+    const effectMetaByName: Record<string, BoltJsonConfig['effects']['frames'][number]> = {};
+    for (const ef of cfg.effects.frames) {
+      const c = document.createElement('canvas');
+      c.width = ef.width;
+      c.height = ef.height;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, ef.width, ef.height);
+        ctx.drawImage(effectImg, ef.x, ef.y, ef.width, ef.height, 0, 0, ef.width, ef.height);
+        if (hasOpaqueWhiteCorner(c)) {
+          stripExteriorWhiteBackground(c);
+        }
+      }
+      effectFrames[ef.name] = c;
+      effectMetaByName[ef.name] = ef;
+    }
+
+    const portraitCanvas = document.createElement('canvas');
+    portraitCanvas.width = cfg.portrait.width || portraitImg.naturalWidth;
+    portraitCanvas.height = cfg.portrait.height || portraitImg.naturalHeight;
+    const pCtx = portraitCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.imageSmoothingEnabled = false;
+      pCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+      pCtx.drawImage(portraitImg, 0, 0, portraitCanvas.width, portraitCanvas.height);
+      if (hasOpaqueWhiteCorner(portraitCanvas)) {
+        stripExteriorWhiteBackground(portraitCanvas);
+      }
+    }
+
+    return {
+      config: cfg,
+      characterFrames,
+      frameIndexByName,
+      effectFrames,
+      effectMetaByName,
+      portraitCanvas,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadFinalBossAssets(): Promise<LoadedFinalBossAssets | null> {
+  try {
+    const [cfg, sheetImg, effectImg, portraitImg] = await Promise.all([
+      fetch(FINAL_BOSS_CONFIG_URL).then((r) => {
+        if (!r.ok) throw new Error(`Gagal memuat final_boss.json: ${r.status}`);
+        return r.json() as Promise<FinalBossJsonConfig>;
+      }),
+      loadImage(FINAL_BOSS_IMAGE_URL),
+      loadImage(FINAL_BOSS_EFFECT_URL),
+      loadImage(FINAL_BOSS_PORTRAIT_URL),
+    ]);
+
+    const characterFrames: HTMLCanvasElement[] = [];
+    const sorted = [...cfg.characterFrames].sort((a, b) => a.index - b.index);
+    for (const f of sorted) {
+      const fw = f.width || cfg.character.frameWidth;
+      const fh = f.height || cfg.character.frameHeight;
+      const c = document.createElement('canvas');
+      c.width = fw;
+      c.height = fh;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, fw, fh);
+        ctx.drawImage(sheetImg, f.x, f.y, fw, fh, 0, 0, fw, fh);
+        stripExteriorWhiteBackground(c);
+      }
+      characterFrames[f.index] = c;
+    }
+
+    const effectFrames: Record<string, HTMLCanvasElement> = {};
+    for (const ef of cfg.effects.frames) {
+      const c = document.createElement('canvas');
+      c.width = ef.width;
+      c.height = ef.height;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, ef.width, ef.height);
+        ctx.drawImage(effectImg, ef.x, ef.y, ef.width, ef.height, 0, 0, ef.width, ef.height);
+        stripExteriorWhiteBackground(c);
+      }
+      effectFrames[ef.name] = c;
+    }
+
+    const portraitCanvas = document.createElement('canvas');
+    portraitCanvas.width = cfg.portrait.width || portraitImg.width;
+    portraitCanvas.height = cfg.portrait.height || portraitImg.height;
+    const pCtx = portraitCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.imageSmoothingEnabled = false;
+      pCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+      pCtx.drawImage(portraitImg, 0, 0, portraitCanvas.width, portraitCanvas.height);
+      stripExteriorWhiteBackground(portraitCanvas);
+    }
+
+    return {
+      config: cfg,
+      characterFrames,
+      effectFrames,
+      portraitCanvas,
+    };
   } catch {
     return null;
   }
@@ -1257,6 +1361,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     finalAttackAssets,
     iceAttackAssets,
     boltAssets,
+    finalBossAssets,
     creatorLogoCanvas,
   ] = await Promise.all([
     fetch(CONFIG_URL).then((r) => {
@@ -1270,6 +1375,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     loadFinalAttackAssets(),
     loadIceAttackAssets(),
     loadBoltAssets(),
+    loadFinalBossAssets(),
     loadCreatorLogoPixelArt(),
   ]);
   const iceRainAssets = await loadIceRainAssets(iceAttackAssets);
@@ -1323,6 +1429,7 @@ export async function loadSpriteAssets(): Promise<LoadedSpriteAssets> {
     iceAttack: iceAttackAssets,
     iceRain: iceRainAssets,
     bolt: boltAssets,
+    finalBoss: finalBossAssets,
     creatorLogoCanvas,
   };
 }

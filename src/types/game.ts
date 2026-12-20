@@ -197,26 +197,152 @@ export interface LoadedGolemAssets {
 
 export type BoltAnimName =
   | 'idle'
-  | 'jalan'
-  | 'lompat'
-  | 'jongkok'
-  | 'lari'
-  | 'pukul'
-  | 'tendang'
-  | 'kedip'
-  | 'serang_beruntun'
-  | 'kalah';
+  | 'walk'
+  | 'run'
+  | 'jump'
+  | 'fall'
+  | 'land'
+  | 'rapid_strike'
+  | 'thunder_blink'
+  | 'taunt'
+  | 'defeat';
+
+export type BoltAttackKey =
+  | 'rapid_punch'
+  | 'lightning_kick'
+  | 'thunder_blink_strike'
+  | 'thunderbolt_call';
+
+export interface BoltBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BoltSequenceStep {
+  frame: number;
+  name: string;
+  durationMs: number;
+}
+
+export interface BoltSequenceEvent {
+  frame: number;
+  type: 'hitbox' | 'spawnEffect' | 'cameraShake';
+  attack?: BoltAttackKey;
+  effect?: string;
+  offset?: { x: number; y: number };
+  activeMs?: number;
+  durationMs?: number;
+}
+
+export interface BoltSequenceDef {
+  loop: boolean;
+  next: BoltAnimName | null;
+  lockInput: boolean;
+  invulnerable: boolean;
+  holdLastFrame: boolean;
+  sequence: BoltSequenceStep[];
+  phases: Record<string, number[]> | null;
+  events: BoltSequenceEvent[];
+  procedural?: { bobPx: number; periodMs: number };
+  placeholder?: boolean;
+  fallbackOf?: BoltAnimName;
+}
+
+export interface BoltFrameDef {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bbox: BoltBox;
+}
+
+export interface BoltEffectFrameDef {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pivot: { x: number; y: number };
+  offset: { x: number; y: number };
+}
+
+export interface BoltAttackDef {
+  animation: BoltAnimName;
+  hitbox: BoltBox;
+  damage: number;
+  hitCooldownMs: number;
+  knockback: { x: number; y: number };
+}
+
+export interface BoltAiConfig {
+  canDropThrough: boolean;
+  dropThroughDurationMs: number;
+  decisionCooldownMs: number;
+  preferDifferentPlatformThanPlayer: boolean;
+  avoidBossHazardZones: boolean;
+  followDistancePx: number;
+  flankOffsetPx: number;
+}
 
 export interface BoltJsonConfig {
-  frameWidth: number;
-  frameHeight: number;
-  pivot: [number, number];
-  animations: Record<BoltAnimName, AnimationDef>;
+  meta: {
+    name: string;
+    game: string;
+    base: string;
+    image: string;
+    effectsImage: string;
+    portraitImage: string;
+    facing: 'right' | 'left';
+    suggestedScale: number;
+    frameIndexByName: Record<string, number>;
+    stateFallbacks: Partial<Record<BoltAnimName, BoltAnimName>>;
+    flip?: {
+      scaleX?: string;
+      hitboxX?: string;
+      knockbackX?: string;
+      effectOffsetX?: string;
+      pivot?: string;
+    };
+  };
+  character: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    sequences: Record<BoltAnimName, BoltSequenceDef>;
+  };
+  characterFrames: BoltFrameDef[];
+  effects: {
+    image: string;
+    frames: BoltEffectFrameDef[];
+  };
+  attacks: Record<BoltAttackKey, BoltAttackDef>;
+  aiConfig: BoltAiConfig;
+  portrait: { image: string; width: number; height: number };
+}
+
+export interface BoltActiveEffect {
+  name: string;
+  x: number;
+  y: number;
+  facing: 'right' | 'left';
+  age: number;
+  duration: number;
+  scale: number;
 }
 
 export interface LoadedBoltAssets {
   config: BoltJsonConfig;
-  frames: Record<BoltAnimName, HTMLCanvasElement[]>;
+  characterFrames: HTMLCanvasElement[];
+  frameIndexByName: Record<string, number>;
+  effectFrames: Record<string, HTMLCanvasElement>;
+  effectMetaByName: Record<string, BoltEffectFrameDef>;
+  portraitCanvas: HTMLCanvasElement | null;
 }
 
 export type BossKind =
@@ -225,7 +351,150 @@ export type BossKind =
   | 'ember_wyvern'
   | 'storm_colossus'
   | 'shadow_reaper'
-  | 'bolt';
+  | 'bolt'
+  | 'final_boss';
+
+export type FinalBossAnimName =
+  | 'idle'
+  | 'advance'
+  | 'teleport'
+  | 'scythe'
+  | 'special'
+  | 'stagger'
+  | 'phase2'
+  | 'defeat';
+
+export type FinalBossAttackKey =
+  | 'scythe_slash'
+  | 'scythe_sweep'
+  | 'scythe_slam'
+  | 'spectral_wave'
+  | 'ultimate_channel';
+
+export interface FinalBossSequenceEvent {
+  frame: number;
+  type: 'hitbox' | 'cameraShake' | 'cameraZoom' | 'spawnEffect' | 'projectile';
+  attack?: FinalBossAttackKey;
+  activeMs?: number;
+  durationMs?: number;
+  zoom?: number;
+  easeMs?: number;
+  effect?: string;
+  offset?: { x: number; y: number };
+  speed?: number;
+  gravity?: number;
+}
+
+export interface FinalBossSequenceDef {
+  loop: boolean;
+  next: FinalBossAnimName | null;
+  lockInput: boolean;
+  invulnerable: boolean;
+  holdLastFrame: boolean;
+  sequence: Array<{ frame: number; name: string; durationMs: number }>;
+  phases: Record<string, number[]> | null;
+  events: FinalBossSequenceEvent[];
+}
+
+export interface FinalBossFrameDef {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bbox: GolemBox;
+}
+
+export interface FinalBossEffectFrameDef {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  offset: { x: number; y: number };
+}
+
+export interface FinalBossAttackDef {
+  animation: FinalBossAnimName;
+  hitbox: GolemBox;
+  damage: number;
+  hitCooldownMs: number;
+  knockback: { x: number; y: number };
+  projectile?: boolean;
+}
+
+export interface FinalBossPhaseConfig {
+  hpFrom: number;
+  hpTo: number;
+  idle: FinalBossAnimName;
+  transition?: FinalBossAnimName;
+  attackPool: FinalBossAttackKey[];
+  cooldownMs: [number, number];
+  speedMultiplier: number;
+  invulnerableDuringTransition?: boolean;
+}
+
+export interface FinalBossJsonConfig {
+  meta: {
+    name: string;
+    game: string;
+    base: string;
+    image: string;
+    effectsImage: string;
+    portraitImage: string;
+    facing: 'right' | 'left';
+    suggestedScale: number;
+    units?: string;
+  };
+  character: {
+    image: string;
+    frameWidth: number;
+    frameHeight: number;
+    pivot: [number, number];
+    sequences: Record<FinalBossAnimName, FinalBossSequenceDef>;
+  };
+  characterFrames: FinalBossFrameDef[];
+  effects: {
+    image: string;
+    frames: FinalBossEffectFrameDef[];
+  };
+  attacks: Record<FinalBossAttackKey, FinalBossAttackDef>;
+  phasesConfig: {
+    fase1: FinalBossPhaseConfig;
+    fase2: FinalBossPhaseConfig;
+    stagger: { animation: FinalBossAnimName; durationMs: number; interruptsAttack: boolean };
+    defeat: { animation: FinalBossAnimName };
+  };
+  portrait: { image: string; width: number; height: number };
+}
+
+export interface LoadedFinalBossAssets {
+  config: FinalBossJsonConfig;
+  characterFrames: HTMLCanvasElement[];
+  effectFrames: Record<string, HTMLCanvasElement>;
+  portraitCanvas: HTMLCanvasElement | null;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  score: number;
+  totalTimeSeconds: number;
+  totalRelics: number;
+  rank: 'S' | 'A' | 'B' | 'C';
+  completedAt: number;
+}
+
+export interface HomeCrystalEntity {
+  x: number;
+  y: number;
+  vy: number;
+  grounded: boolean;
+  age: number;
+  collected: boolean;
+}
 
 export type BossCastKind =
   | 'arcane_orb'
@@ -243,7 +512,12 @@ export type BossCastKind =
   | 'bolt_pukul'
   | 'bolt_tendang'
   | 'bolt_kedip'
-  | 'bolt_combo';
+  | 'bolt_combo'
+  | 'final_scythe'
+  | 'final_special'
+  | 'final_teleport'
+  | 'final_stagger'
+  | 'final_phase2';
 
 export interface MagicLevels {
   fire: number;
@@ -268,7 +542,8 @@ export interface BossProjectileEntity {
     | 'volt_wave'
     | 'scythe_wave'
     | 'soul_orb'
-    | 'abyss_shard';
+    | 'abyss_shard'
+    | 'spectral_wave';
   x: number;
   y: number;
   vx: number;
@@ -276,6 +551,9 @@ export interface BossProjectileEntity {
   gravity: number;
   dir: 1 | -1;
   age?: number;
+  damage?: number;
+  knockbackX?: number;
+  knockbackY?: number;
 }
 
 export interface SkyWarningEntity {
@@ -316,6 +594,7 @@ export interface BossHudInfo {
   hp: number;
   maxHp: number;
   defeated: boolean;
+  phase?: 1 | 2;
 }
 
 export interface ClearedLevelRecord {
@@ -335,6 +614,8 @@ export interface SavedGameProgress {
   clearedLevels: ClearedLevelRecord[];
   magicLevels?: MagicLevels;
   boltBefriended?: boolean;
+  gameCompleted?: boolean;
+  leaderboard?: LeaderboardEntry[];
 }
 
 export interface FinalAttackPhaseDef {
@@ -610,6 +891,7 @@ export interface LoadedSpriteAssets {
   iceAttack: LoadedIceAttackAssets;
   iceRain: LoadedHujanEsAssets;
   bolt: LoadedBoltAssets | null;
+  finalBoss: LoadedFinalBossAssets | null;
   creatorLogoCanvas: HTMLCanvasElement | null;
 }
 
@@ -776,7 +1058,14 @@ export interface HudSnapshot {
   boltAssistRemaining?: number;
   boltAssistCooldown?: number;
   boltAssistMaxCooldown?: number;
+  boltCompanionMode?: boolean;
   boltDefeatedHold?: boolean;
+  sealsCollected?: number;
+  totalSeals?: number;
+  isFinalLevel?: boolean;
+  homeCrystalDropped?: boolean;
+  homeCrystalCollected?: boolean;
+  finalBossEndingHold?: boolean;
 }
 
 export interface DebugSnapshot {
